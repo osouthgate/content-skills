@@ -5,7 +5,7 @@
     "url": "https://github.com/osouthgate"
   },
   "metadata": {
-    "description": "Content and workflow plugins for Claude Code: transcripts, autonomous planning, outcome docs, session handoff, worktree clean-up, disk/Docker clean-up, CI optimisation and Five Whys.",
+    "description": "Content and workflow plugins for Claude Code: transcripts, autonomous planning, session handoff, worktree clean-up, disk/Docker clean-up, CI optimisation and Five Whys.",
     "version": "0.7.0"
   },
   "plugins": [
@@ -43,14 +43,6 @@
       "name": "autonomous-run",
       "source": "./autonomous-run",
       "description": "Configure Claude Code for a long unattended run: auto permissions, dynamic-workflow subagent fan-out, /goal or /loop persistence, cloud execution, and end-to-end self-verification. Detects which levers are available and hands off cleanly. Pairs with supergoal."
-    },
-    {
-      "name": "promise",
-      "source": {
-        "source": "github",
-        "repo": "osouthgate/promise"
-      },
-      "description": "Write the promise before the build, then prove it kept. You write the outcome and rules in your own words, the model may argue in notes but never rewrite them, a linter checks the doc, and your acceptance rows are committed as failing tests before any code is written."
     },
     {
       "name": "5-whys",
