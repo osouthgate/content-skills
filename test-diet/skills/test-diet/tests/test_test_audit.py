@@ -261,5 +261,34 @@ class TestAuditTest(unittest.TestCase):
         self.assertEqual(run(self.root)["totals"]["tests"], 2)
 
 
+    def test_regex_after_return_does_not_swallow_later_tests(self):
+        text = (
+            "test('a', () => {\n  const f = (s) => { return /[{(]/.test(s); };\n  assert.ok(f('x'));\n});\n"
+            "test('b', () => {\n  assert.ok(2);\n});\n"
+            "test('c', () => {\n  doThing();\n});\n"
+        )
+        write(self.root, "src/a.test.ts", text)
+        res = run(self.root)
+        self.assertEqual(res["totals"]["tests"], 3)
+        self.assertEqual([r["title"] for r in res["no_assertion"]], ["c"])
+
+    def test_runaway_body_stops_at_the_next_test(self):
+        text = (
+            "test('a', () => {\n  render(<p>Don't stop</p>);\n  assert.ok(1);\n});\n"
+            "test('b', () => {\n  assert.ok(2);\n});\n"
+            "test('c', () => {\n  assert.ok(3);\n});\n"
+        )
+        write(self.root, "src/a.test.tsx", text)
+        self.assertEqual(run(self.root)["totals"]["tests"], 3)
+
+    def test_nested_template_does_not_swallow_later_tests(self):
+        text = (
+            "test('a', () => {\n  const s = `a ${fn(`inner { (`)} b`;\n  assert.ok(s);\n});\n"
+            "test('b', () => {\n  assert.ok(2);\n});\n"
+        )
+        write(self.root, "src/a.test.ts", text)
+        self.assertEqual(run(self.root)["totals"]["tests"], 2)
+
+
 if __name__ == "__main__":
     unittest.main()
