@@ -1,0 +1,13 @@
+{
+  "name": "test-diet",
+  "description": "Trim a test suite without losing protection: find tests that cannot fail, tests pinned to internals, copy-pasted tests and repeated set-up helpers, then delete, merge or rewrite them.",
+  "version": "0.1.0",
+  "author": {
+    "name": "Oliver Southgate",
+    "url": "https://github.com/osouthgate"
+  },
+  "homepage": "https://github.com/osouthgate/content-skills",
+  "repository": "https://github.com/osouthgate/content-skills",
+  "license": "MIT",
+  "keywords": ["testing", "test-quality", "refactor", "duplication", "flaky", "claude", "codex", "cursor"]
+}
