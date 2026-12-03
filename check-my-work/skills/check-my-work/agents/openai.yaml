@@ -1,0 +1,4 @@
+interface:
+  display_name: "Check my work"
+  short_description: "Five quick questions before you say done: ask, proof, cause, weight, scope"
+  default_prompt: "Use $check-my-work to ask whether I am doing this right, and answer each question from evidence."

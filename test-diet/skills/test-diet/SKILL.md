@@ -20,8 +20,8 @@ folder. Below, `SKILL` means that folder.
    names. Run `git status`. If it shows uncommitted work, stop and ask the user
    to commit or set it aside. Work on a branch. Change tests in their own
    commits. Never mix a test cut with a change to production code.
-2. **Measure first.** Run the whole suite once and note the time. Then run the
-   audit and keep its numbers as the baseline.
+2. **Measure first.** Run the whole suite once. Note the time and the number of
+   tests that ran. Then run the audit and keep its numbers as the baseline.
 
    ```bash
    python3 SKILL/scripts/test_audit.py --root . [paths]
@@ -74,8 +74,10 @@ folder. Below, `SKILL` means that folder.
    line: which kept test covers the same behaviour, or why the behaviour does
    not need a test. The number of tests may fall. The set of protected
    behaviours must not.
-8. **Run the whole suite again.** Compare the time. Compare the failures. Then
-   break one real behaviour that a deleted test used to guard, and check that a
+8. **Run the whole suite again.** Compare the time, the failures and the number
+   of tests that ran. The number must equal the baseline minus the tests in your
+   step 7 account. If zero tests ran, the green is a vacuous pass: it checked
+   nothing. Then break one real behaviour that a deleted test used to guard, and check that a
    kept test fails. Make and revert that break with the safe steps in
    [references/judging.md](references/judging.md), and start from a clean tree.
 
@@ -86,6 +88,8 @@ folder. Below, `SKILL` means that folder.
   under test, and never assert on data the test built itself.
 - Assert the error type that callers branch on, not its message.
 - A test that says "this never happens" needs a case where it does happen.
+- When a test asserts in a loop or on a filtered list, first assert that the
+  list is not empty. An empty list gives a green test that checked nothing.
 - Use no real network and no sleeps. A unit test that takes more than a second
   needs a written reason.
 - Do not weaken an assertion to make a test pass. Change it only when the

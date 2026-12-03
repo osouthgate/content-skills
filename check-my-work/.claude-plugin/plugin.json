@@ -1,0 +1,21 @@
+{
+  "name": "check-my-work",
+  "description": "Check your own work before you say done: goal, real result, proof that can fail, scope and open points. Works for code, writing, research and operations.",
+  "version": "0.1.0",
+  "author": {
+    "name": "Oliver Southgate",
+    "url": "https://github.com/osouthgate"
+  },
+  "homepage": "https://github.com/osouthgate/content-skills",
+  "repository": "https://github.com/osouthgate/content-skills",
+  "license": "MIT",
+  "keywords": [
+    "self-check",
+    "verification",
+    "quality",
+    "review",
+    "claude",
+    "codex",
+    "cursor"
+  ]
+}

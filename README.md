@@ -26,6 +26,9 @@ claude plugin install 5-whys@content-skills
 claude plugin install flowcode@content-skills
 claude plugin install subtract@content-skills
 claude plugin install test-diet@content-skills
+claude plugin install can-it-fail@content-skills
+claude plugin install exact-term@content-skills
+claude plugin install check-my-work@content-skills
 claude plugin install code-optimiser@content-skills
 ```
 
@@ -54,6 +57,9 @@ Codex and Cursor: see [its README](https://github.com/osouthgate/promise#codex-c
 - `flowcode` - Run a task as a staged multi-agent workflow: look, build, review. A thin router: on Claude Code it is one instruction (a dynamic workflow, haiku to look, sonnet to build, opus as the reviewer); on Codex, Cursor and other hosts it reads fuller step-by-step instructions. See [`flowcode/README.md`](flowcode/README.md).
 - `subtract` - Make a code base smaller and simpler with the same behaviour. A scanner finds duplicate windows, large files, repeated names and forwarding wrappers. The skill reads the git history before each deletion, pins behaviour, cuts in a set order, and keeps a cut only if reading gets easier. Not a root-cause skill: for a fault, use `5-whys`. Ideas adapted from [pstack](https://github.com/cursor/plugins/tree/main/pstack) by Lauren Tan (MIT; see `subtract/NOTICE.md`). See [`subtract/README.md`](subtract/README.md).
 - `test-diet` - Trim a test suite without losing protection. An audit finds tests with no assertion, skipped tests, sleeps, mock-heavy tests, same-shape tests and repeated helpers. The skill judges each weak test with two edits (break the behaviour, change the internals) and asks for an account of every deletion. For CI time, use `ci-optimiser`. Adapted from [pstack](https://github.com/cursor/plugins/tree/main/pstack) by Lauren Tan (MIT; see `test-diet/NOTICE.md`). See [`test-diet/README.md`](test-diet/README.md).
+- `can-it-fail` - Before you report a pass, show that the check looked at something and that it can fail. Counts what ran, looks for empty inputs (zero tests, empty glob, empty loop), and sees the check fail once. Catches the vacuous pass: a green that tested nothing. See [`can-it-fail/README.md`](can-it-fail/README.md).
+- `exact-term` - Turn a vague quality word ("snappy", "safe to retry", "never hangs") into one exact, named term and a check that can fail. A short table of seven terms with exact meanings, from idempotent and liveness to linearizability and perceived latency. See [`exact-term/README.md`](exact-term/README.md).
+- `check-my-work` - Check your own work before you say done. Five questions, one line of evidence each: goal, real result, proof that can fail, scope and open points. Works for code, writing, research and operations. Points to `exact-term`, `can-it-fail` and `5-whys` when an answer is no. Includes a line for your global agent instructions. See [`check-my-work/README.md`](check-my-work/README.md).
 - `code-optimiser` - Make code faster, correctly cached and safer, by measurement. A scanner finds database calls in loops, unbounded caches, caches with no user in the key, and OWASP Top 10:2025 signals. The skill takes a baseline, confirms each finding by reading the code, fixes one at a time with a test or a number, and measures again. For CI time use `ci-optimiser`; for less code use `subtract`; for tests use `test-diet`. Original skill, first outline credited to [claude-code-ultimate-guide](https://github.com/FlorianBruniaux/claude-code-ultimate-guide) (CC BY-SA 4.0, nothing copied; see `code-optimiser/NOTICE.md`). See [`code-optimiser/README.md`](code-optimiser/README.md).
 
 For why the same disk growth returns, start at [`STORAGE_OPTIMIZATION.md`](STORAGE_OPTIMIZATION.md). Each installed skill carries its own prevention note.
