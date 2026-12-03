@@ -56,4 +56,4 @@ Each plugin owns one canonical skill folder under `skills/<skill-name>/`. Standa
 
 ## License
 
-MIT — see [LICENSE](./LICENSE). `supergoal` carries an additional notice in `supergoal/NOTICE.md`.
+MIT — see [LICENSE](./LICENSE). `supergoal` and `flowcode` carry an additional notice in `supergoal/NOTICE.md` and `flowcode/NOTICE.md`.
