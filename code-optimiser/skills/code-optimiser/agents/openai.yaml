@@ -1,0 +1,4 @@
+interface:
+  display_name: "Code optimiser"
+  short_description: "Find and fix slow, badly cached and insecure code, by measurement"
+  default_prompt: "Use $code-optimiser on this folder. Take a baseline, run the scanner, check the OWASP Top 10:2025 list, confirm each finding by reading the code, fix one at a time with a test or a number, and measure again."

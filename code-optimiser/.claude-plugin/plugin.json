@@ -1,0 +1,13 @@
+{
+  "name": "code-optimiser",
+  "description": "Make code faster, correctly cached and safer, by measurement: a scanner finds database calls in loops, unbounded caches and OWASP Top 10:2025 signals; the skill ranks, proves, fixes one at a time and measures again.",
+  "version": "0.1.0",
+  "author": {
+    "name": "Oliver Southgate",
+    "url": "https://github.com/osouthgate"
+  },
+  "homepage": "https://github.com/osouthgate/content-skills",
+  "repository": "https://github.com/osouthgate/content-skills",
+  "license": "MIT",
+  "keywords": ["performance", "optimisation", "caching", "security", "owasp", "n-plus-one", "claude", "codex", "cursor"]
+}

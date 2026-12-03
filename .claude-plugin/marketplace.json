@@ -5,8 +5,8 @@
     "url": "https://github.com/osouthgate"
   },
   "metadata": {
-    "description": "Content and workflow plugins for Claude Code: transcripts, autonomous planning, session handoff, worktree clean-up, disk/Docker clean-up, CI optimisation, Five Whys, code subtraction and test trimming.",
-    "version": "0.8.0"
+    "description": "Content and workflow plugins for Claude Code: transcripts, autonomous planning, session handoff, worktree clean-up, disk/Docker clean-up, CI optimisation, Five Whys, code subtraction, test trimming and code optimisation (speed, caching, OWASP).",
+    "version": "0.9.0"
   },
   "plugins": [
     {
@@ -68,6 +68,11 @@
       "name": "test-diet",
       "source": "./test-diet",
       "description": "Trim a test suite without losing protection: find tests that cannot fail, tests pinned to internals, copy-pasted tests and repeated set-up helpers, then delete, merge or rewrite them."
+    },
+    {
+      "name": "code-optimiser",
+      "source": "./code-optimiser",
+      "description": "Make code faster, correctly cached and safer, by measurement: a scanner finds N+1 queries, unbounded caches and OWASP Top 10:2025 signals; each finding is ranked, proved, fixed one at a time and measured again."
     }
   ]
 }
