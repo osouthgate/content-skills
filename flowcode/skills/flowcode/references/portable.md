@@ -51,6 +51,16 @@ Templates are in [packets.md](packets.md).
 
 A good task is narrow and ends in something checkable: "trace how a request reaches the database", "add input validation in these three files", "write tests for the parser". A poor task is open-ended: "sort out the module", "make it work", "change whatever is needed". Two edit tasks must never own the same file.
 
+### 3a. Results and pins
+
+Every task, whether you or an agent does it, ends in one result. A parallel agent returns the same result in its reply.
+
+- **PASS**: the task is done and its check passed.
+- **ISSUES**: the task found defects. List every defect you can prove, not only the first, each with its proof.
+- **BLOCKED**: the task could not finish. Say what it needs.
+
+A task that measures a commit or a build names the exact commit and the method in its brief: the number of samples, what one sample is, and the order. The note records both.
+
 ## 4. Parallel mode
 
 Only when the host gives you a way to start agents (Codex `spawn_agent`, Cursor `Task` sub-agents, Antigravity agents, or similar). Use that feature. Do not start agents through shell scripts or subprocesses you invent.
@@ -59,7 +69,7 @@ Only when the host gives you a way to start agents (Codex `spawn_agent`, Cursor 
 - Two or three agents is usually enough. Ask the user before running more than six at once.
 - One build round and one review round, plus the single fix round and its re-check from section 6. Anything beyond that needs the user's approval.
 - Agents that only read can run freely. Agents that edit need file ownership that does not overlap.
-- Keep every edit in the main checkout. Do not use agent types that work in their own worktree or branch (for example Cursor's `best-of-n-runner`), unless you merge their result back before the review. Otherwise the review sees an empty change.
+- Keep every edit in the main checkout, except in a race (section 4a). Do not use agent types that work in their own worktree or branch (for example Cursor's `best-of-n-runner`), unless you merge their result back before the review. Otherwise the review sees an empty change.
 - Tell every editing agent that other agents are changing the repo at the same time, and that it must leave changes it did not make alone and work around them. If it needs a file it does not own, it stops and reports the dependency. It does not edit that file.
 - After starting agents, carry on with your own work. Wait only when you cannot continue without a result.
 - If the host forbids spawning agents without a particular phrase, or blocks it, switch to Sequential and say so in one line.
@@ -76,13 +86,7 @@ A race cannot use file ownership, because every arm edits the same files. Give e
 
 Work through the tasks in order: every look task, then every build task, then the review. After each task, write down what you found with proof (file paths, line numbers, command output) in `<run>/notes/<number>-<slug>.md`, or a paragraph in your reply if you cannot write files. Do not rely on a conclusion that has no proof attached.
 
-Each note ends in one result:
-
-- **PASS**: the task is done and its check passed.
-- **ISSUES**: the task found defects. List every defect you can prove, not only the first, each with its proof.
-- **BLOCKED**: the task could not finish. Say what it needs.
-
-A task that measures a commit or a build names the exact commit and the method in its brief: the number of samples, what one sample is, and the order. The note records both.
+Write each note with one of the results in section 3a. A measuring task also follows the pin rule there.
 
 ## 6. Review
 
