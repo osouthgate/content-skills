@@ -37,7 +37,9 @@ test set-up, not in production code.
 | `SELECT *` | Reads and sends columns that no one uses | Name the columns |
 | `WHERE` or `ORDER BY` on a column with no index | Full table scan | Add an index that matches the filter and the sort. Check the plan shows `SEARCH ... USING INDEX` |
 | A function or cast on the indexed column (`WHERE lower(name) = ?`) | The index cannot be used | Store the lower-case value, or index the expression |
-| `LIKE '%text'` | A leading wildcard cannot use a B-tree index | Prefix match (`LIKE 'text%'`), or a full-text index |
+| `LIKE '%text'` | A leading wildcard cannot use a B-tree index | A full-text index. For a prefix search, read the plan: in SQLite, `LIKE 'ab%'` uses an index only with `COLLATE NOCASE` on the column. `GLOB 'ab*'` or a range (`>= ? AND < ?`) uses a normal index |
+| Lazy-loaded relations in an ORM (`order.customer` in a loop) | A hidden query per row, with no `for` and no `await` in sight | Load the relation up front: `select_related` or `prefetch_related` (Django), `selectinload` or `joinedload` (SQLAlchemy), `include` (Prisma, Sequelize) |
+| A very long `IN (...)` list | Engines cap the number of bound parameters | Chunk the list, or join on a temporary table |
 | No `LIMIT` on a list that can grow | Memory and time grow with the table | Page with a keyset (`WHERE id > ? ORDER BY id LIMIT n`). Offset paging gets slower on later pages |
 | A statement compiled on each call | Parse cost on a hot path | Prepare once, reuse the statement |
 | Counting rows with `SELECT *` then `.length` | Reads every row | `SELECT COUNT(*)`, or keep a counter if it is hot |
@@ -53,7 +55,7 @@ not use is only a cost on every write.
 | `find`, `includes`, `indexOf` or `filter` inside a loop over another list | Build a `Map` or `Set` once, outside the loop. O(n x m) becomes O(n + m) |
 | `reduce` that copies the accumulator (`{ ...acc, x }`) | Mutate the accumulator, or push to one array. Copying makes it O(n squared) |
 | Sorting inside a loop, or sorting to find a minimum | Sort once. For one extreme value, use one pass |
-| `JSON.parse(JSON.stringify(x))` to copy | `structuredClone(x)`, or do not copy |
+| `JSON.parse(JSON.stringify(x))` to copy | Do not copy, or copy only the part that changes. `structuredClone` keeps types (dates, Map) but is not always faster: measure |
 | String building with `+=` in a long loop (some runtimes) | Collect in an array, join once |
 | The same pure computation repeated with the same input | Compute once and keep it in a local variable. Cache only if it crosses calls (see caching.md) |
 | Regex that can back-track without limit | Anchor it, remove nested quantifiers, cap input length |
@@ -66,6 +68,8 @@ Only act when the list can be large. A loop over 5 items is fine.
 |---|---|
 | A sync file or process call on a request path (`readFileSync`, `execSync`) | Use the async form. Sync calls are fine at start-up and in a script |
 | `await` in a loop for independent calls | Run them together with `Promise.all`, with a **limit** on how many run at once (for example 5 to 10). An unlimited fan-out can overload the target or the process |
+| A blocking call inside `async def` (`requests.get`, `time.sleep`) | It stops the whole event loop | Use an async client, or `asyncio.to_thread` |
+| Sync hash or compress on a Node request path (`pbkdf2Sync`, `bcrypt.hashSync`, `gzipSync`) | It blocks every other request for the length of the call | Use the async form |
 | A network call with no timeout | Always set one. A call that hangs holds a request, a socket and memory. Also an A10 issue (owasp.md) |
 | Reading a whole large file or response to use a part | Stream it. Read a range |
 | Many small requests to the same host | Batch them, or reuse the connection (keep-alive) |
@@ -96,6 +100,9 @@ work. If memory grows with N, it is a leak. If it stays flat, it is not.
 | A long list that renders all rows | Virtualise it |
 | Work on every render that does not depend on the changed state | Memoise it, or move it out of the render path |
 | Scripts or fonts that block the first paint | `defer` scripts. Preload only the fonts that the first view needs |
+| A chain of requests where each waits for the last (a waterfall) | Start independent requests together. Fetch on the server, or in a loader, before render |
+| Third-party scripts (tags, chat, analytics) | Load late, or remove. Each one costs main-thread time you do not control |
+| Poor Core Web Vitals | Measure LCP (largest paint), INP (input delay) and CLS (layout shift) in Lighthouse or field data. Fix the worst one first |
 
 Measure with the bundle analyser of the build tool and with Lighthouse. Report
 size in kilobytes after gzip.

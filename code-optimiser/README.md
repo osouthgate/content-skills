@@ -38,15 +38,16 @@ python3 code-optimiser/skills/code-optimiser/scripts/opt_scan.py --root . --only
 
 It needs Python 3.9 or later. It reads files and changes none. It prints
 no matched text, so a hit on a secret does not leak it. It exits with 2 when
-the root or a path does not exist, or when nothing matches. Test files are
+the root or a path does not exist, or when it finds no source files. Zero
+signals is exit 0. Test files are
 left out (`--include-tests` scans them). Scripts, tools and eval folders are
 left out of the performance rules.
 
 | Group | Signals |
 |---|---|
-| `perf` | database or network call in a loop (N+1), linear search in a loop, `reduce` that copies, `SELECT *`, query with no filter or limit, leading-wildcard `LIKE`, JSON deep copy, sync I/O, timer never cleared, regex built from input |
-| `cache` | cache that only grows, cache key with no user or tenant part, `lru_cache` on a method, `public` cache header |
-| `security` | OWASP Top 10:2025 ids A01 to A10: SSRF, path traversal, mass assignment, CORS, TLS off, cookie flags, supply chain (lock file, loose versions, install scripts, unpinned actions, `pull_request_target`, `curl \| sh`), weak hash and random, secrets, timing compares, SQL, shell, `eval`, XSS, JWT, unsafe load, logged secrets, empty `catch`, fail-open `catch`, no timeout |
+| `perf` | database or network call in a loop (N+1, also ORM `objects.` calls), blocking call in `async def`, sync hash or compress, linear search in a loop, `reduce` that copies, `SELECT *`, query with no filter or limit, leading-wildcard `LIKE`, JSON deep copy, sync I/O, timer never cleared, regex built from input |
+| `cache` | cache that only grows (also `@cache` and `maxsize=None`), cache key with no user or tenant part, `lru_cache` on a method, `public` or `s-maxage` cache header |
+| `security` | OWASP Top 10:2025 ids A01 to A10: SSRF, path traversal, mass assignment, CORS, TLS off, cookie flags, supply chain (lock file, loose versions, install scripts, unpinned actions, `pull_request_target`, `curl \| sh`), weak hash and random, secrets, timing compares, token-shaped values, secret-like names in browser bundles, open redirect, zip slip, SQL, shell, `eval`, XSS, JWT, unsafe load, logged secrets, empty `catch`, fail-open `catch`, no timeout |
 
 Each row is a place to look, not a verdict. The scanner matches text. It does
 not follow data or run code. Read the code before you act.

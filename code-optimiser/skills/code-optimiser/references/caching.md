@@ -119,7 +119,11 @@ method it keeps `self` alive. For a TTL, use `cachetools.TTLCache`.
   select fewer columns and page the result. If the query is still costly and
   the data changes slowly, keep a summary table that you update on write, or
   a cache keyed with the source version.
-- **SQLite:** use WAL mode for mixed reads and writes. Batch writes in one
+- **SQLite:** use WAL mode for mixed reads and writes. Set `busy_timeout`, so
+  a writer waits for a lock instead of failing at once. Run `PRAGMA optimize`
+  (or `ANALYZE`) so the planner has statistics. Watch the WAL file: a reader
+  that never ends stops checkpoints, and the file grows. The number of bound
+  parameters is limited, so chunk a long `IN (...)` list. Batch writes in one
   transaction. Check plans with `EXPLAIN QUERY PLAN`. Do not weaken the
   `synchronous` setting to gain speed if the project's rules set it for
   durability. Use the online backup API for copies, not a file copy of a live
@@ -137,6 +141,9 @@ method it keeps `self` alive. For a TTL, use `cachetools.TTLCache`.
 | Any response with an `ETag` or `Last-Modified` | Support `If-None-Match`, return `304` | Saves the body, not the work, unless the check is cheap |
 | Responses that depend on a header (language, encoding) | `Vary: Accept-Language` | A missing `Vary` serves the wrong copy |
 | Responses with `Set-Cookie` or user data | Never `public` | A shared cache would serve one user's data to another (A01, A02) |
+| A response with no `Cache-Control` at all | Set one on purpose | Caches may keep it by heuristic, based on `Last-Modified` |
+| Shared-cache lifetime that differs from the browser's | `s-maxage=N` for shared caches, `max-age=N` for browsers | A request with `Authorization` is not stored by a shared cache unless the response says `public`, `s-maxage` or `must-revalidate` |
+| Responses that differ by login | `Vary: Cookie` or `Vary: Authorization`, or `private` | A missing `Vary` serves one user's copy to another |
 
 Check the response headers with `curl -I`. Do not guess.
 

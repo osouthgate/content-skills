@@ -1,6 +1,6 @@
 ---
 name: code-optimiser
-description: Find and fix slow, badly cached and insecure code, by measurement. A scanner finds database calls in loops, unbounded caches, caches with no user in the key, and OWASP Top 10:2025 signals. The skill then ranks each finding, proves it with a test or a number, fixes one at a time, and measures again. Use for "optimise this code", "why is this slow", "add caching", "N+1", "security review of this folder", "OWASP check", "harden this app". Not for CI run time (use ci-optimiser). Not for removing code (use subtract). Not for trimming tests (use test-diet). Not for the root cause of one fault (use 5-whys).
+description: Find and fix slow, badly cached and insecure code, by measurement. A scanner finds database calls in loops, unbounded caches, caches with no user in the key, and OWASP Top 10:2025 signals. The skill then ranks each finding, proves it with a test or a number, fixes one at a time, and measures again. Use for "optimise this code", "why is this code slow", "add caching to this code", "N+1", "OWASP check of this folder", "harden this app". Not for CI run time or CI caches (use ci-optimiser). Not for a slow test suite (test-diet trims tests; ci-optimiser times CI). Not for removing code (use subtract). Not for the root cause of one fault (use 5-whys). Not for a review of one diff (use security-review or code-review).
 when_to_use: The user wants a code area faster, cheaper to run, cached correctly or checked against the OWASP Top 10, with the same behaviour. For a review of one diff for bugs, use the built-in code-review or security-review skill. For slow CI, use ci-optimiser. For less code, use subtract. For fewer tests, use test-diet. For LLM prompt caching, use the claude-api skill.
 argument-hint: "[folder, file or branch] [--only perf|cache|security]"
 ---
@@ -38,17 +38,25 @@ folder. Below, `SKILL` means that folder.
 | Prompt caching for Claude API calls | `claude-api` |
 
 Where another skill owns a topic, link to it. Do not repeat its method here.
+Workflow files: this skill checks their *security* (pinned actions, script
+injection, `pull_request_target`). `ci-optimiser` owns their *speed*.
 
 ## Steps
 
-1. **Set the scope and start clean.** Use the folder, file or branch the user
-   names. With no name, use the commits on this branch that differ from the
-   default branch. Run `git status`. If it shows uncommitted work, stop and
-   ask the user to commit or set it aside. Work on a branch. Never change the
-   default branch. Read the project's own rules and targets first (for example
+1. **Set the scope and start clean.** Use the folder or file the user names.
+   With no name, use the whole repository, or ask which part matters most. If
+   the user names a branch or a diff, they want a review of that diff: stop
+   and use the built-in `security-review` or `code-review` skill. (To scan
+   only the files of a branch, pass them as paths:
+   `git diff --name-only $(git merge-base origin/HEAD HEAD)..HEAD`.) Run
+   `git status`. If it shows uncommitted work, stop and ask the user to commit
+   or set it aside. Before the first commit, make two branches from the
+   default branch: one for security fixes and one for speed and caching
+   changes (step 9). Never change the default branch. Read the project's own rules and targets first (for example
    `AGENTS.md`, `docs/`, any speed or security policy). A written target
    beats a guess.
-2. **Take a baseline.** A claim of "faster" needs a number from before. Pick
+2. **Take a baseline.** (With `--only security`, skip the timing baseline and
+   keep the scanner counts. The lens order still holds.) A claim of "faster" needs a number from before. Pick
    the cheapest measure that fits the area, and record it:
    - request or job time (p50 and p95), from a timing script or the test suite;
    - **query count** per operation (wrap the database handle with a counter);
@@ -70,14 +78,17 @@ Where another skill owns a topic, link to it. Do not repeat its method here.
    security signal carries its OWASP Top 10:2025 id. It needs Python 3.9 or
    later. It reads files, runs nothing and prints no matched text, so a hit
    on a secret does not leak it. It leaves test files out (pass
-   `--include-tests` to scan them). It exits with 2 when the root or a path
-   does not exist, or when nothing matches. **A signal is a place to look,
+   `--include-tests` to scan them). `--only` filters before it counts, so the
+   counts match the rows. It exits with 2 when the root or a path does not
+   exist, or when it finds no source files. Zero signals is exit 0. **A signal is a place to look,
    not a verdict.** The scanner matches text. It does not follow data.
 4. **Check what the scanner cannot see.** Work through the OWASP checklist in
    [references/owasp.md](references/owasp.md). Some of it needs the real
    system and the network: run the dependency audit (`npm audit`,
-   `pnpm audit`, `pip-audit`, `osv-scanner`) and a secret scan (`gitleaks`)
-   when they are installed and the network is allowed. Say which ones you
+   `pnpm audit`, `pip-audit`, `osv-scanner`) and a secret scan (`gitleaks detect --redact --no-banner`:
+   the `--redact` flag keeps the secret out of the output) when they are
+   installed and the network is allowed. Never run `audit fix`. Upgrade one
+   package per commit, and run the checks after each. Say which tools you
    could not run.
 5. **Confirm each finding by reading the code.** For each signal, open the
    file. Answer three questions:
@@ -91,9 +102,17 @@ Where another skill owns a topic, link to it. Do not repeat its method here.
 6. **Rank.** Security first, ranked by reach and damage. Then performance,
    ranked by *how often the code runs times how much it costs*. Hot paths
    only. A slow function that runs once a day is not a finding.
-7. **Prove, then fix, one finding at a time.**
-   - Security: write a test that sends the bad input and fails today. Fix the
-     code. The test passes. Keep the test.
+7. **Stop here if the user asked only for a check.** A request for a "review",
+   an "OWASP check" or a "report" ends with the report. Fix only after the
+   user says yes. In a public repository, a failing test or a pull request
+   that shows an unpatched hole tells attackers where it is: tell the owner
+   in private first (a security advisory), and open the pull request only
+   when they agree.
+8. **Prove, then fix, one finding at a time.**
+   - Security: write a test that sends the bad input and fails today. Use a
+     temporary folder and a throwaway database. For SSRF, point at a local fake
+     server, never at a real internal or cloud metadata address. Fix the code.
+     The test passes. Keep the test.
    - Performance: show the number before (time, query count, plan). Fix the
      code. Show the number after. A change that does not move the number is
      reverted.
@@ -103,11 +122,11 @@ Where another skill owns a topic, link to it. Do not repeat its method here.
    - One finding, one commit. Run the project's own checks after each one.
      Never mix a refactor into a fix. For code that is only slop, use
      `subtract`.
-8. **Split the pull requests.** Security fixes go in their own pull request,
+9. **Split the pull requests.** Security fixes go in their own pull request,
    apart from speed changes, so a reviewer can read them with the right
    mind-set. Keep each pull request small. If another thread works in the
    same repository, fetch and rebase before each push.
-9. **Measure again and report.** Run the baseline measures again. Run the
+10. **Measure again and report.** Run the baseline measures again. Run the
    scanner again and compare the counts.
 
 ## Rules

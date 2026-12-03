@@ -222,6 +222,112 @@ class OptScanTest(unittest.TestCase):
         res = opt.scan(self.root, [])
         self.assertEqual(res["by_owasp"], {"A04": 1, "A05": 1})
 
+    # ---- review round: multi-line forms, mis-fires and new rules ----
+    def test_multiline_catch_and_except_and_fail_open(self):
+        ts = "try {\n  f();\n} catch (e) {\n}\ntry {\n  g();\n} catch (e) {\n  return true;\n}\n"
+        hits = self.rules("src/a.ts", ts)
+        self.assertIn("sec-empty-catch", hits)
+        self.assertIn("sec-fail-open", hits)
+        py = "try:\n    f()\nexcept Exception:\n    pass\ntry:\n    g()\nexcept Exception:\n    return True\n"
+        hits = self.rules("app/a.py", py)
+        self.assertIn("sec-empty-catch", hits)
+        self.assertIn("sec-fail-open", hits)
+
+    def test_multiline_sql_built_from_text_and_no_false_unbounded(self):
+        text = "const q = `SELECT id FROM users\n  WHERE id = ${id}`;\n"
+        hits = self.rules("src/a.ts", text)
+        self.assertIn("sec-sql-built-from-text", hits)
+        self.assertNotIn("perf-unbounded-query", hits)
+
+    def test_jwt_decode_with_algorithms_in_python_is_quiet(self):
+        self.assertEqual(self.rules("app/a.py", "claims = jwt.decode(tok, key, algorithms=['HS256'])\n"), [])
+        self.assertIn("sec-jwt-unverified", self.rules("app/b.py", "jwt.decode(tok, options={'verify_signature': False})\n"))
+
+    def test_eval_method_calls_are_not_eval(self):
+        hits = self.rules("src/a.ts", "await page.$eval('a', (e) => e.id);\nmodel.eval();\n")
+        self.assertNotIn("sec-eval", hits)
+
+    def test_db_exec_and_regex_exec_are_not_shell(self):
+        hits = self.rules("src/a.ts", "db.exec(`DELETE FROM ${t}`);\nconst m = /a/.exec('x' + s);\n")
+        self.assertNotIn("sec-shell-exec", hits)
+
+    def test_bare_exec_with_variable_and_shell_true_are_shell(self):
+        hits = self.rules("src/a.ts", "exec(cmd);\nspawn(cmd, { shell: true });\n")
+        self.assertEqual(hits.count("sec-shell-exec"), 2)
+
+    def test_timing_compare_both_sides_and_not_type_checks(self):
+        self.assertIn("sec-timing-compare", self.rules("src/a.ts", "if (provided === expectedToken) ok();\n"))
+        self.assertNotIn("sec-timing-compare", self.rules("src/b.ts", "if (tokenType === 'Bearer') ok();\n"))
+
+    def test_lru_cache_on_plain_function_is_quiet_but_method_and_unbounded_are_not(self):
+        self.assertEqual(self.rules("app/a.py", "@lru_cache(maxsize=10)\ndef f(x):\n    return x\n"), [])
+        self.assertIn("cache-lru-method", self.rules("app/b.py", "@lru_cache(maxsize=10)\ndef f(self, x):\n    return x\n"))
+        self.assertIn("cache-unbounded", self.rules("app/c.py", "@lru_cache(maxsize=None)\ndef f(x):\n    return x\n"))
+        self.assertIn("cache-unbounded", self.rules("app/d.py", "@functools.cache\ndef f(x):\n    return x\n"))
+
+    def test_class_member_cache_is_found_but_local_cache_is_not(self):
+        member = "class A {\n  private cache = new Map<string, number>();\n  put(k: string) {\n    this.cache.set(k, 1);\n  }\n}\n"
+        self.assertIn("cache-unbounded", self.rules("src/a.ts", member))
+        local = "export function f() {\n  const cache = new Map();\n  cache.set(1, 2);\n}\n"
+        self.assertNotIn("cache-unbounded", self.rules("src/b.ts", local))
+        self.assertIn("cache-unbounded", self.rules("app/e.py", "class A:\n    def __init__(self):\n        self._cache = {}\n    def put(self, k):\n        self._cache[k] = 1\n"))
+
+    def test_cache_key_built_by_a_scoped_helper_is_quiet(self):
+        text = "export function f(req) {\n  const userId = req.user.id;\n  const key = cacheKey(userId, req.params.id);\n  return resultCache.get(key);\n}\n"
+        self.assertNotIn("cache-key-no-scope", self.rules("src/a.ts", text))
+
+    def test_s_maxage_is_a_shared_cache_header(self):
+        self.assertIn("cache-public-header", self.rules("src/a.ts", "res.setHeader('Cache-Control', 's-maxage=600');\n"))
+
+    def test_secret_cases_the_first_rule_missed(self):
+        for i, line in enumerate((
+            "password = \"Sup3rS3cret\" + \"Latest1\"\n".replace('" + "', ''),
+            "const password = 'P@ssw0rd!2345678';\n",
+        )):
+            self.assertIn("sec-hardcoded-secret", self.rules("src/s%d.ts" % i, line))
+        gh = "const t = '" + "gh" + "p_" + "A1b2C3d4E5f6G7h8I9j0K1l2M3n4O5p6Q7r8" + "';\n"
+        aws = "const k = '" + "AK" + "IA" + "ABCDEFGHIJKLMNOP" + "';\n"
+        self.assertIn("sec-secret-token-shape", self.rules("src/gh.ts", gh))
+        self.assertIn("sec-secret-token-shape", self.rules("src/aws.ts", aws))
+
+    def test_client_bundle_secret_name(self):
+        self.assertIn("sec-client-secret-env", self.rules("src/a.ts", "const k = import.meta.env.VITE_API_SECRET;\n"))
+
+    def test_open_redirect_and_archive_extract(self):
+        self.assertIn("sec-open-redirect", self.rules("src/a.ts", "res.redirect(req.query.next);\n"))
+        self.assertIn("sec-archive-extract", self.rules("app/a.py", "zf.extractall(dest)\n"))
+
+    def test_braceless_loop_body_and_orm_call(self):
+        hits = self.rules("src/a.ts", "for (const id of ids)\n  rows.push(db.get(id));\n")
+        self.assertIn("perf-query-in-loop", hits)
+        hits = self.rules("app/b.py", "for uid in ids:\n    u = Customer.objects.get(id=uid)\nprint('x')\n")
+        self.assertIn("perf-query-in-loop", hits)
+
+    def test_blocking_call_in_async_def_and_sync_crypto(self):
+        self.assertIn("perf-blocking-in-async", self.rules("app/a.py", "async def f():\n    r = requests.get('https://x.invalid')\n    return r\n"))
+        self.assertIn("perf-sync-crypto", self.rules("src/a.ts", "const h = pbkdf2Sync(p, s, 1, 32, 'sha256');\n"))
+
+    def test_more_file_types_are_read(self):
+        self.assertIn("sec-xss-sink", self.rules("src/a.vue", "<div v-html=\"x\"></div>\n"))
+        self.assertIn("sec-pipe-to-shell", self.rules("install.sh", "curl https://x.invalid/i.sh | sh\n"))
+        self.assertIn("sec-pipe-to-shell", self.rules("Dockerfile", "RUN curl https://x.invalid/i.sh | bash\n"))
+
+    def test_python_lockfile_check(self):
+        write(self.root, "pyproject.toml", "[project]\nname='a'\n")
+        write(self.root, "a.py", "x = 1\n")
+        res = opt.scan(self.root, [])
+        self.assertIn("sec-no-lockfile", [r["rule"] for r in res["findings"]])
+        write(self.root, "uv.lock", "version = 1\n")
+        res = opt.scan(self.root, [])
+        self.assertNotIn("sec-no-lockfile", [r["rule"] for r in res["findings"]])
+
+    def test_only_filters_before_counting(self):
+        write(self.root, "src/a.ts", "el.innerHTML = v;\nfor (const i of ids) {\n  db.get(i);\n}\n")
+        res = opt.scan(self.root, [], only="perf")
+        self.assertEqual(set(res["by_kind"]), {"perf"})
+        self.assertEqual(res["by_owasp"], {})
+        self.assertEqual(res["total"], len(res["findings"]))
+
     def test_main_exit_codes(self):
         with contextlib.redirect_stderr(io.StringIO()), contextlib.redirect_stdout(io.StringIO()):
             self.assertEqual(opt.main(["--root", self.root + "/missing"]), 2)
