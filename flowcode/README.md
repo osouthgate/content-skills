@@ -6,7 +6,7 @@ The skill is a thin router so it costs almost nothing on Claude Code and still w
 
 | Host | What happens |
 | --- | --- |
-| Claude Code | `SKILL.md` is all it reads, and it is one sentence: use a dynamic workflow, haiku to look, sonnet to build, opus as the reviewer. |
+| Claude Code | `SKILL.md` is all it reads, and it is one short instruction: use a dynamic workflow (haiku to look, sonnet to build, opus as the reviewer) and keep the change lean. |
 | Codex, Cursor, Antigravity, others | `SKILL.md` sends the agent to `references/portable.md` (full procedure) and `references/packets.md` (templates). |
 
 ## Install
@@ -35,6 +35,10 @@ Use `~/.cursor/skills/` or `~/.agents/skills/` in place of `~/.codex/skills/` fo
 ## What the portable route adds for fan-out
 
 When several agents run at once, the plan names the shape (slices or race). A race also names its selection rule (first pass, rank all or best-of). Every task ends in PASS, ISSUES or BLOCKED. A task with no proof, or no result, is a gap, and a gap is never a pass. These rules are adapted from pstack's `swarm` (MIT). See [NOTICE.md](NOTICE.md).
+
+## Lean check
+
+flowcode asks the agent to keep the change lean. It runs the read-only scanners of `subtract`, `test-diet` and `ci-optimiser` before and after the build, and reports both sets of numbers. If a skill is not installed, the agent says which one would help and does not install it. It deletes nothing, makes no branch and no commit unasked. On Claude Code the one added sentence says the same, and Claude's own rules do the rest. The portable route adds the table, the order (after the build, before the review) and the stop-and-ask rules in section 5a of `references/portable.md`. For a bug fix the portable route also suggests `5-whys`, and for a new capability `promise` (a separate plugin from `osouthgate/promise`).
 
 ## What the portable route will not do
 

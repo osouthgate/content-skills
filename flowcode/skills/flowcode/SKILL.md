@@ -9,7 +9,7 @@ disable-model-invocation: true
 
 **If you are Claude Code:**
 
-> Use a dynamic workflow to get this done: haiku to look things up, sonnet to build, opus as the reviewer.
+> Use a dynamic workflow to get this done: haiku to look things up, sonnet to build, opus as the reviewer. Keep the change lean: if the subtract, test-diet and ci-optimiser skills are installed, run only their read-only scanners on the repo before and after (never ci-optimiser's `optimise.ts`, which writes files), and delete nothing, create no branch and make no commit unasked. If they are not installed, say which would help.
 
 Then stop reading. Do the task.
 

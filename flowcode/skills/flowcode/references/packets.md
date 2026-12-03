@@ -28,7 +28,7 @@ Risk: low | medium | high
 Limits and stop-and-ask items:
 Tasks:
 - 01 <name>   stage: look | build | review   read-only | edits   owns: <files>
-How we will check:
+How we will check:   (add the lean check from portable.md 5a when code, tests or CI change)
 ```
 
 ## Task
@@ -91,7 +91,8 @@ Your job:
 How:
 - change only the files you own
 - if you need a change in a file you do not own, stop and report what you need and why; do not edit it
-- add or update focused tests when the area has them
+- search for existing code before you add new code, and add no copy of it
+- add or update focused tests when the area has them; a test must be able to fail, so no test without an assertion and no sleeps
 - finish by listing every file you touched
 
 Off limits:
@@ -114,7 +115,7 @@ Files this task changed or created: <list of paths>
 
 Read the real changes in <absolute path>, not anyone's description of them. Run `git diff HEAD -- <those paths>` (staged and unstaged edits) and read the full text of any new file on the list, because new files do not show in a diff. Also run `git status --porcelain` and flag any changed file that is not on the list. Never open `.env` files, keys or credentials.
 
-List problems from most to least serious. For each give the file and line, what is wrong, and a concrete case where it breaks. Check for wrong behaviour, missed requirements, missing tests and unsafe operations. Leave out style opinions.
+List problems from most to least serious. For each give the file and line, what is wrong, and a concrete case where it breaks. Check for wrong behaviour, missed requirements, missing tests and unsafe operations. Also check for slop the change adds: copied code, a wrapper that only forwards, a test that cannot fail or sleeps, a CI change that drops proof. Leave out other style opinions.
 
 If you find nothing, say "no problems found" and list what you checked.
 Do not change any file.
@@ -126,6 +127,7 @@ Do not change any file.
 Achieved:
 Files changed or created:
 Checks: <each one: passed | failed | not run (reason)>
+Lean: <subtract, test-diet, ci-optimiser: numbers before and after, or not installed and which would help>
 Gaps: <tasks with no result or no proof; a gap is not a pass>
 Review: <problems found, what was fixed, what was left and why>
 Risk remaining:
