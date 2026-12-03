@@ -41,7 +41,8 @@ Before any edits, record a baseline: the current commit (`git rev-parse HEAD`) a
 
 For Sequential and Parallel modes, write a short plan to `<run>/plan.md`. If the workspace does not allow new files, keep the plan in your reply and use that copy wherever these instructions say "the plan". `<run>` is scratch: suggest to the user that they ignore `.workflow/`, but do not edit `.gitignore` or any other tracked file for it. Cover:
 
-- the goal and what "done" looks like
+- the goal and what "done" looks like, as a check you can run or a fact you can read
+- the shape: **slices** (each task owns different files) or a **race** (several agents attempt the same task, section 4a). Say which. For a race, also name the selection rule now: first pass, rank all, or best-of
 - limits, and any action from section 8 that applies
 - the tasks: for each, a number, its scope, whether it is read-only or edits files, which files it owns, and its stage (look, build or review)
 - how you will check the result
@@ -63,9 +64,25 @@ Only when the host gives you a way to start agents (Codex `spawn_agent`, Cursor 
 - After starting agents, carry on with your own work. Wait only when you cannot continue without a result.
 - If the host forbids spawning agents without a particular phrase, or blocks it, switch to Sequential and say so in one line.
 
+### 4a. Race (only when the user asks for several attempts at one task)
+
+A race cannot use file ownership, because every arm edits the same files. Give each arm its own worktree or its own output folder, the same brief, and a model named up front. Do not merge anything yet.
+
+- Apply the selection rule from the plan. **First pass**: take the first arm whose check passes. **Rank all**: score every arm on the same check and take the best. **Best-of**: let a reviewer pick, using the real diffs.
+- Copy only the winning change into the main checkout. Then review it as in section 6. Losing arms are discarded, not merged.
+- If an arm drops out, carry on with the others and name the gap in the report.
+
 ## 5. Sequential mode
 
 Work through the tasks in order: every look task, then every build task, then the review. After each task, write down what you found with proof (file paths, line numbers, command output) in `<run>/notes/<number>-<slug>.md`, or a paragraph in your reply if you cannot write files. Do not rely on a conclusion that has no proof attached.
+
+Each note ends in one result:
+
+- **PASS**: the task is done and its check passed.
+- **ISSUES**: the task found defects. List every defect you can prove, not only the first, each with its proof.
+- **BLOCKED**: the task could not finish. Say what it needs.
+
+A task that measures a commit or a build names the exact commit and the method in its brief: the number of samples, what one sample is, and the order. The note records both.
 
 ## 6. Review
 
@@ -91,7 +108,8 @@ You, not the agents, are responsible for the result.
 
 - Read every note. Compare the files agents say they changed with the actual diff.
 - When agents disagree, decide from the code, the tests or the docs, not from whoever sounds more certain.
-- Discard claims that come without proof.
+- Discard claims that come without proof. If a note lacks the commit, the method or the proof that its task named, ask for it once. After a second miss, record a **gap**. A gap is never a pass.
+- Every task in the plan needs a result. A task with no result, because the agent dropped out or ran out of time, is a gap in the report. Do not fill the gap with a guess.
 - Choose checks by risk. Low: read the diff and run one targeted test. Medium: targeted tests plus typecheck or lint. High: the full test suite, a build, a smoke run and the independent review.
 - Record each check as `passed`, `failed`, or `not run` with the reason.
 

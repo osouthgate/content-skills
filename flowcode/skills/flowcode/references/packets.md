@@ -23,6 +23,7 @@ Use `.workflow/flowcode/` unless the project's own instructions name a different
 Goal:
 Done when:
 Mode: solo | sequential | parallel   (if not parallel, say why)
+Shape: slices | race   (for a race, rule: first pass | rank all | best-of)
 Risk: low | medium | high
 Limits and stop-and-ask items:
 Tasks:
@@ -40,16 +41,18 @@ Owns: <files or module; "none" if read-only>
 Do: <one specific objective>
 Start from: <paths, earlier notes>
 Return: <what the answer must contain>
+Pin: <exact commit and method, for a task that measures or verifies; "none" otherwise>
 ```
 
 ## Note
 
 ```text
 Task 01 note
-State: finished | stuck | partly done
-What was found or done:
+Result: PASS | ISSUES | BLOCKED
+What was found or done (for ISSUES, every defect you can prove, not only the first):
 Proof: <file:line, command output>
 Files changed: <list, or none>
+Commit and method used: <when the task named them>
 Open risks or blockers:
 ```
 
@@ -71,7 +74,7 @@ Off limits:
 - destructive commands
 - redoing another task's work
 
-Return: what you found, the proof, any risks, and what to do next.
+Return: PASS, ISSUES or BLOCKED, then what you found, the proof, any risks, and what to do next. For ISSUES, list every defect you can prove, not only the first.
 ```
 
 ## Brief for an agent that edits
@@ -96,7 +99,7 @@ Off limits:
 - reformatting files you do not own
 - commit, push, publish or deploy
 
-Return: files changed, what you did, the checks you ran, and any risks or blockers.
+Return: PASS, ISSUES or BLOCKED, then files changed, what you did, the checks you ran, and any risks or blockers.
 ```
 
 ## Brief for the reviewer
@@ -123,6 +126,7 @@ Do not change any file.
 Achieved:
 Files changed or created:
 Checks: <each one: passed | failed | not run (reason)>
+Gaps: <tasks with no result or no proof; a gap is not a pass>
 Review: <problems found, what was fixed, what was left and why>
 Risk remaining:
 ```
