@@ -171,6 +171,7 @@ def find_end_indent(lines, i):
 
 
 REGEX_AFTER = "(,=:[!&|?{};+-*%<>~^"
+REGEX_WORD = re.compile(r"\b(return|typeof|case|void|delete|throw|yield|await|in|of)\s*$")
 
 
 def regex_end(line, c):
@@ -210,7 +211,7 @@ def find_end_brackets(lines, i):
                     state = "/*"
                     c += 2
                     continue
-                if ch == "/" and (prev == "" or prev in REGEX_AFTER):
+                if ch == "/" and (prev == "" or prev in REGEX_AFTER or REGEX_WORD.search(line[:c])):
                     end = regex_end(line, c)
                     if end:
                         prev = "/"
@@ -244,6 +245,21 @@ def find_end_brackets(lines, i):
     return len(lines) - 1
 
 
+def starts_test(line):
+    return any(rx.match(line) for rx in TEST_START)
+
+
+def cap_at_next_test(lines, i, end):
+    """Safety net. When bracket counting goes wrong, a test can run to the end of the
+    file and hide every later test. A test never runs past the next test start that has
+    the same indent or less."""
+    n = indent_of(lines[i])
+    for k in range(i + 1, end + 1):
+        if starts_test(lines[k]) and indent_of(lines[k]) <= n:
+            return k - 1
+    return end
+
+
 def split_tests(lines):
     """Cut a file into tests. Each test keeps only its own lines."""
     tests = []
@@ -265,7 +281,7 @@ def split_tests(lines):
         if title is None:
             i += 1
             continue
-        end = find_end(lines, i)
+        end = cap_at_next_test(lines, i, find_end(lines, i))
         head = []
         k = i - 1
         while k >= 0 and lines[k].lstrip().startswith("@"):
