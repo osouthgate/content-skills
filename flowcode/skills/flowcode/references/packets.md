@@ -127,7 +127,7 @@ Do not change any file.
 Achieved:
 Files changed or created:
 Checks: <each one: passed | failed | not run (reason)>
-Lean: <subtract, test-diet, ci-optimiser: numbers, or not installed and which would help>
+Lean: <subtract, test-diet, ci-optimiser: numbers before and after, or not installed and which would help>
 Gaps: <tasks with no result or no proof; a gap is not a pass>
 Review: <problems found, what was fixed, what was left and why>
 Risk remaining:

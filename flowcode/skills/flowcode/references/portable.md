@@ -14,7 +14,7 @@ Note one line for each:
 - **risk**: low, medium, high
 - **reach**: one file, one module, whole repo, something outside the repo
 - **proof**: which command, test, build or manual check will show it works
-- **lean**: does the task add or change production code, tests or CI? If yes, plan the lean check (section 5a). If it is a bug fix, `5-whys` finds the root cause before you build. If it adds a capability, `promise` writes the outcome doc and the failing test first. Both are separate skills: suggest them if installed, and do not write their files yourself.
+- **lean**: does the task add or change production code, tests or CI? If yes, plan the lean check (section 5a). If it is a bug fix, `5-whys` finds the root cause before you build. If it adds a capability, `promise` writes the outcome doc and the failing test first. Both are separate skills: use them if installed, and if not, say which would help. Do not write their files yourself.
 
 Then choose a mode.
 
@@ -72,6 +72,7 @@ Only when the host gives you a way to start agents (Codex `spawn_agent`, Cursor 
 - Agents that only read can run freely. Agents that edit need file ownership that does not overlap.
 - Keep every edit in the main checkout, except in a race (section 4a). Do not use agent types that work in their own worktree or branch (for example Cursor's `best-of-n-runner`), unless you merge their result back before the review. Otherwise the review sees an empty change.
 - Tell every editing agent that other agents are changing the repo at the same time, and that it must leave changes it did not make alone and work around them. If it needs a file it does not own, it stops and reports the dependency. It does not edit that file.
+- When the agents finish, run the lean check (section 5a) before the review. A fix it causes goes to the agent that owns the file, or you make it yourself once the agents have stopped.
 - After starting agents, carry on with your own work. Wait only when you cannot continue without a result.
 - If the host forbids spawning agents without a particular phrase, or blocks it, switch to Sequential and say so in one line.
 
@@ -89,7 +90,7 @@ Work through the tasks in order: every look task, then every build task, then th
 
 Write each note with one of the results in section 3a. A measuring task also follows the pin rule there.
 
-### 5a. Lean check (after the build, before the review)
+## 5a. Lean check (all modes: after the build, before the review)
 
 Slop builds up fastest when agents write the code. When the task adds or changes code, tests or CI, run the matching read-only scanner at the baseline (section 3) and again after the build. Compare the two sets of numbers and put both in the report. A scanner given only the changed paths cannot see a copy of code that sits elsewhere, so run it on the whole repo. Do the lean check before the review, so the reviewer sees any fix it causes.
 
@@ -99,9 +100,9 @@ Use only skills your host lists. If one is not installed, do not install it. Say
 | --- | --- | --- |
 | production code | `subtract` | `scripts/slop_scan.py` (Python 3.9 or later) |
 | tests | `test-diet` | `scripts/test_audit.py` (Python 3.9 or later) |
-| workflows or CI time | `ci-optimiser` | `scripts/diff-guard.ts diff` (Node 22.18 or later). It reads the whole branch diff. Do not run `optimise.ts`: it writes report files into the repo. |
+| workflows or CI time | `ci-optimiser` | `scripts/diff-guard.ts diff` (Node 22.18 or later). It reads the branch diff against the default branch, plus uncommitted and untracked files, and gives findings, not counts. Do not run `optimise.ts`: it writes report files into the repo. |
 
-Run only the scanner scripts. Do not follow the skills' own steps: they make a branch, commit and delete code, and each of those is a section 8 stop-and-ask item unless the user asked for the clean-up. A scanner exit code of 2 (a missing path, or no source file matched) means the check was **not run**, not failed. A scanner row is a place to look, not a verdict. If a row shows slop that this task added, fix it, then let the review read the fix. Record the lean check like any other check: `passed`, `failed` or `not run` with the reason.
+Run only the scanner scripts. Do not follow the skills' own steps: they make a branch, commit and delete code, and each of those is a section 8 stop-and-ask item unless the user asked for the clean-up. For `ci-optimiser`, keep only the findings that are new since the baseline run. A finding that was already there is not this task's, so note it and do not count it. Exit 4 means a finding. Exit 1 (a git error) means **not run**. For the Python scanners, exit 2 (a missing path, or no source file matched) also means **not run**, not failed. A scanner row is a place to look, not a verdict. If a row shows slop that this task added, make a small fix, then let the review read it. This fix does not use the fix round in section 6. Record the lean check like any other check: `passed`, `failed` or `not run` with the reason.
 
 ## 6. Review
 
@@ -143,7 +144,7 @@ Before any of these, ask the user one clear question, and until they answer do o
 - editing files that are not part of the task, such as `.gitignore`
 - starting an unusually large or long-running set of agents
 
-Do not commit, push, publish or deploy unless the user asked for it.
+Do not create a branch, commit, push, publish or deploy unless the user asked for it.
 
 ## 9. Report
 
