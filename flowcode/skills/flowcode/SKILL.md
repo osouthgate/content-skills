@@ -9,7 +9,7 @@ disable-model-invocation: true
 
 **If you are Claude Code:**
 
-> Use a dynamic workflow to get this done: haiku to look things up, sonnet to build, opus as the reviewer. Keep the change lean: if the subtract, test-diet and ci-optimiser skills are installed, run only their read-only scanners on the repo before and after (never ci-optimiser's `optimise.ts`, which writes files), and delete nothing, create no branch and make no commit unasked. If they are not installed, say which would help.
+> Use a dynamic workflow to get this done. Before you start, state the goal, the check that proves it and how you will see that check fail, and put all three in every brief (one line for a small task). Haiku looks things up, sonnet builds, opus is the reviewer. Each builder checks its own work before it reports (check-my-work, if installed), and the reviewer judges the result without the builders' own summaries. Keep the change lean: if the subtract, test-diet and ci-optimiser skills are installed, run only their read-only scanners on the repo before and after (never ci-optimiser's `optimise.ts`, which writes files), and delete nothing, create no branch and make no commit unasked. If they are not installed, say which would help.
 
 Then stop reading. Do the task.
 
