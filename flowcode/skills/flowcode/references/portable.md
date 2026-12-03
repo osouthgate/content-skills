@@ -16,6 +16,8 @@ Note one line for each:
 - **proof**: which command, test, build or manual check will show it works
 - **lean**: does the task add or change production code, tests or CI? If yes, plan the lean check (section 5a). If it is a bug fix, `5-whys` finds the root cause before you build. If it adds a capability, `promise` writes the outcome doc and the failing test first. Both are separate skills: use them if installed, and if not, say which would help. Do not write their files yourself.
 
+Before you build, write the goal in one sentence, the check that proves it, and how you will see that check fail (run it on the state before the change, or break the behaviour on purpose). Put all three in every brief. For a small task, one line is enough. If the request uses a vague word such as "snappy" or "safe to retry", `exact-term` turns it into a check (use it if installed).
+
 Then choose a mode.
 
 | Mode | Choose it when | What you do |
