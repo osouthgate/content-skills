@@ -38,7 +38,7 @@ When several agents run at once, the plan names the shape (slices or race). A ra
 
 ## Lean check
 
-On every host, flowcode asks the agent to use the `subtract`, `test-diet` and `ci-optimiser` skills on the code, tests and CI that the change touches. If a skill is not installed, the agent says which one would help and does not install it. It also points to `5-whys` for bug fixes and `promise` for new capabilities. The scanners only read. Deleting is still a stop-and-ask step. See section 7a of `references/portable.md`.
+flowcode asks the agent to keep the change lean. It runs the read-only scanners of `subtract`, `test-diet` and `ci-optimiser` before and after the build, and reports both sets of numbers. If a skill is not installed, the agent says which one would help and does not install it. It deletes nothing, makes no branch and no commit unasked. On Claude Code that rests on the one added sentence and Claude's own rules. The portable route adds the table, the order (after the build, before the review) and the stop-and-ask rules in section 5a of `references/portable.md`. For a bug fix the portable route also suggests `5-whys`, and for a new capability `promise` (a separate plugin from `osouthgate/promise`).
 
 ## What the portable route will not do
 

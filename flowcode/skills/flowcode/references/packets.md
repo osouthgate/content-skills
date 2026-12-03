@@ -28,7 +28,7 @@ Risk: low | medium | high
 Limits and stop-and-ask items:
 Tasks:
 - 01 <name>   stage: look | build | review   read-only | edits   owns: <files>
-How we will check:   (add the lean check from portable.md 7a when code, tests or CI change)
+How we will check:   (add the lean check from portable.md 5a when code, tests or CI change)
 ```
 
 ## Task

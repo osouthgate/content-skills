@@ -14,7 +14,7 @@ Note one line for each:
 - **risk**: low, medium, high
 - **reach**: one file, one module, whole repo, something outside the repo
 - **proof**: which command, test, build or manual check will show it works
-- **lean**: does the task add or change production code, tests or CI? If yes, plan the lean check in section 7a
+- **lean**: does the task add or change production code, tests or CI? If yes, plan the lean check (section 5a). If it is a bug fix, `5-whys` finds the root cause before you build. If it adds a capability, `promise` writes the outcome doc and the failing test first. Both are separate skills: suggest them if installed, and do not write their files yourself.
 
 Then choose a mode.
 
@@ -38,7 +38,7 @@ Tiers are not model ids. Use only names or ids your host actually lists. If your
 
 ## 3. Write the plan
 
-Before any edits, record a baseline: the current commit (`git rev-parse HEAD`) and `git status --porcelain`. Anything already dirty is not part of this task.
+Before any edits, record a baseline: the current commit (`git rev-parse HEAD`) and `git status --porcelain`. Anything already dirty is not part of this task. If the task has a lean check, run its read-only scanners on the whole repo now and keep the numbers (section 5a).
 
 For Sequential and Parallel modes, write a short plan to `<run>/plan.md`. If the workspace does not allow new files, keep the plan in your reply and use that copy wherever these instructions say "the plan". `<run>` is scratch: suggest to the user that they ignore `.workflow/`, but do not edit `.gitignore` or any other tracked file for it. Cover:
 
@@ -89,6 +89,20 @@ Work through the tasks in order: every look task, then every build task, then th
 
 Write each note with one of the results in section 3a. A measuring task also follows the pin rule there.
 
+### 5a. Lean check (after the build, before the review)
+
+Slop builds up fastest when agents write the code. When the task adds or changes code, tests or CI, run the matching read-only scanner at the baseline (section 3) and again after the build. Compare the two sets of numbers and put both in the report. A scanner given only the changed paths cannot see a copy of code that sits elsewhere, so run it on the whole repo. Do the lean check before the review, so the reviewer sees any fix it causes.
+
+Use only skills your host lists. If one is not installed, do not install it. Say which one would help. Claude Code: `claude plugin marketplace add osouthgate/content-skills`, then `claude plugin install <name>@content-skills`. Other hosts: symlink the skill folder as the flowcode README shows.
+
+| The change touches | Skill | Run, read-only |
+| --- | --- | --- |
+| production code | `subtract` | `scripts/slop_scan.py` (Python 3.9 or later) |
+| tests | `test-diet` | `scripts/test_audit.py` (Python 3.9 or later) |
+| workflows or CI time | `ci-optimiser` | `scripts/diff-guard.ts diff` (Node 22.18 or later). It reads the whole branch diff. Do not run `optimise.ts`: it writes report files into the repo. |
+
+Run only the scanner scripts. Do not follow the skills' own steps: they make a branch, commit and delete code, and each of those is a section 8 stop-and-ask item unless the user asked for the clean-up. A scanner exit code of 2 (a missing path, or no source file matched) means the check was **not run**, not failed. A scanner row is a place to look, not a verdict. If a row shows slop that this task added, fix it, then let the review read the fix. Record the lean check like any other check: `passed`, `failed` or `not run` with the reason.
+
 ## 6. Review
 
 Always review in Sequential and Parallel modes. This is the step that earns the whole approach.
@@ -118,20 +132,6 @@ You, not the agents, are responsible for the result.
 - Choose checks by risk. Low: read the diff and run one targeted test. Medium: targeted tests plus typecheck or lint. High: the full test suite, a build, a smoke run and the independent review.
 - Record each check as `passed`, `failed`, or `not run` with the reason.
 
-### 7a. Lean check and related skills
-
-Slop builds up fastest when agents write the code. When the task adds or changes code, tests or CI, run the matching skill on the changed paths before you report, and put the numbers in the report. Use only skills your host lists. If one is not installed, do not install it. Say which one would help and how to get it (`claude plugin marketplace add osouthgate/content-skills`, then `claude plugin install <name>@content-skills`).
-
-| The change touches | Skill | What to run on the changed paths |
-| --- | --- | --- |
-| production code | `subtract` | its scanner, for new duplicates, forwarding wrappers and oversized files |
-| tests | `test-diet` | its audit, for tests with no assertion, sleeps, mock-heavy tests and copied tests |
-| workflows or CI time | `ci-optimiser` | its scan and its rule never to drop proof to gain speed |
-| a bug fix | `5-whys` | the root cause, before you accept a patch for the symptom |
-| a new capability | `promise` | the outcome doc and the test that proves it |
-
-The scanners only read, so they are safe on a dirty tree if you pass the changed paths. The clean-up steps in `subtract` and `test-diet` start from a clean tree and delete code. Treat any deletion as a section 8 stop-and-ask item unless the user asked for the clean-up. A scanner row is a place to look, not a verdict. Record the lean check as `passed`, `failed` or `not run` with the reason, like any other check.
-
 ## 8. Stop and ask first
 
 Before any of these, ask the user one clear question, and until they answer do only read-only work or local drafts:
@@ -147,4 +147,4 @@ Do not commit, push, publish or deploy unless the user asked for it.
 
 ## 9. Report
 
-Keep it short: what was achieved, which files changed, which checks ran and their result, which checks were not run and why, and what risk remains. Do not paste agent logs.
+Keep it short: what was achieved, which files changed, which checks ran and their result (the lean check with its before and after numbers), which checks were not run and why, and what risk remains. Do not paste agent logs.
