@@ -14,6 +14,7 @@ Note one line for each:
 - **risk**: low, medium, high
 - **reach**: one file, one module, whole repo, something outside the repo
 - **proof**: which command, test, build or manual check will show it works
+- **lean**: does the task add or change production code, tests or CI? If yes, plan the lean check in section 7a
 
 Then choose a mode.
 
@@ -116,6 +117,20 @@ You, not the agents, are responsible for the result.
 - Every task in the plan needs a result. A task with no result, because the agent dropped out or ran out of time, is a gap in the report. Do not fill the gap with a guess.
 - Choose checks by risk. Low: read the diff and run one targeted test. Medium: targeted tests plus typecheck or lint. High: the full test suite, a build, a smoke run and the independent review.
 - Record each check as `passed`, `failed`, or `not run` with the reason.
+
+### 7a. Lean check and related skills
+
+Slop builds up fastest when agents write the code. When the task adds or changes code, tests or CI, run the matching skill on the changed paths before you report, and put the numbers in the report. Use only skills your host lists. If one is not installed, do not install it. Say which one would help and how to get it (`claude plugin marketplace add osouthgate/content-skills`, then `claude plugin install <name>@content-skills`).
+
+| The change touches | Skill | What to run on the changed paths |
+| --- | --- | --- |
+| production code | `subtract` | its scanner, for new duplicates, forwarding wrappers and oversized files |
+| tests | `test-diet` | its audit, for tests with no assertion, sleeps, mock-heavy tests and copied tests |
+| workflows or CI time | `ci-optimiser` | its scan and its rule never to drop proof to gain speed |
+| a bug fix | `5-whys` | the root cause, before you accept a patch for the symptom |
+| a new capability | `promise` | the outcome doc and the test that proves it |
+
+The scanners only read, so they are safe on a dirty tree if you pass the changed paths. The clean-up steps in `subtract` and `test-diet` start from a clean tree and delete code. Treat any deletion as a section 8 stop-and-ask item unless the user asked for the clean-up. A scanner row is a place to look, not a verdict. Record the lean check as `passed`, `failed` or `not run` with the reason, like any other check.
 
 ## 8. Stop and ask first
 
