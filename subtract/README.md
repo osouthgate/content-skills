@@ -18,6 +18,7 @@ read afterwards.
 | Remove code slop, with the same behaviour | `subtract` |
 | Trim bloated or weak tests | `test-diet` |
 | Find the root cause of a fault | `5-whys` |
+| A quick tidy of the diff you just wrote | The built-in `simplify` skill |
 | Make CI faster | `ci-optimiser` |
 
 `subtract` asks why a design is the way it is, by reading history. It does not
@@ -30,10 +31,12 @@ python3 subtract/skills/subtract/scripts/slop_scan.py --root /path/to/repo [path
 python3 subtract/skills/subtract/scripts/slop_scan.py --root . --json
 ```
 
-It needs Python 3.9 or later. It reads files and changes none. It reports:
+It needs Python 3.9 or later. It reads files and changes none. It exits with
+2 when the root or a path does not exist, or when nothing matches. It reports:
 
 - duplicate windows: runs of 8 meaningful lines that appear more than once
-  (`--window` changes the length);
+  (`--window` changes the length). Test files are left out. Pass
+  `--include-tests` to count them;
 - production files over 600 lines (`--max-lines`);
 - one function name defined in several files;
 - functions that only forward to another function with the same arguments.

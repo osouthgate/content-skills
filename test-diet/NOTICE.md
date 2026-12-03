@@ -1,11 +1,13 @@
 # Notice
 
-`test-diet` is an original skill. Its ideas and some of its phrasing are adapted
-from the principle skill `test-behavior-not-implementation`, the `tdd` skill and the refactoring playbook in
+`test-diet` is an original skill. Its ideas and some of its phrasing are
+adapted from the principle skill test-behavior-not-implementation, the tdd
+skill and the refactoring playbook in
 [pstack](https://github.com/cursor/plugins/tree/main/pstack) by Lauren Tan
-(also mirrored at [backnotprop/pstack](https://github.com/backnotprop/pstack)).
-Most of the wording is rewritten. The scripts are new. The original licence is
-reproduced below.
+(also mirrored at
+[backnotprop/pstack](https://github.com/backnotprop/pstack)). Most of the
+wording is rewritten. The scripts are new. The original licence is reproduced
+below.
 
 ```
 MIT License

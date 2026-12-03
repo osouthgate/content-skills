@@ -31,9 +31,13 @@ SKIP_DIRS = {
 SKIP_SUFFIX = (".min.js", ".d.ts", ".lock", ".snap")
 TEST_NAME = re.compile(r"(\.test\.|\.spec\.|(^|/)test_[^/]*$|_test\.[a-z]+$|(^|/)conftest\.py$)")
 TEST_DIR = re.compile(r"(^|/)(tests?|__tests__|e2e|spec)/")
-TEST_SUPPORT = re.compile(r"(testkit|-kit\.|helpers?\.|fixtures?\.|factory|fakes?\.|mocks?\.)")
+TEST_KIT = re.compile(r"(testkit|[-_]kit\.|conftest\.py$|\.fixtures?\.|\.fakes?\.|\.mocks?\.)")
+TEST_SUPPORT_NAME = re.compile(r"(helpers?|fixtures?|factory|factories|fakes?|mocks?|support)\.")
 # Lines that carry no meaning on their own, so they do not start or count in a window.
-NOISE = re.compile(r"^[\s\)\]\}\;\,\{\(\[]*$|^(//|#|/\*|\*|\*/)")
+NOISE = re.compile(
+    r"^[\s\)\]\}\;\,\{\(\[]*$"
+    r"|^(//|#(?!include|define|if|ifdef|ifndef|endif|else|pragma|import)|/\*|\*\s|\*/|\*$)"
+)
 IGNORED_NAMES = {
     "main", "init", "setup", "teardown", "run", "test", "handler", "default", "render",
     "get", "set", "create", "index", "constructor", "new", "build", "start", "stop",
@@ -50,7 +54,7 @@ FUNC_RES = {
     "rs": [re.compile(r"^(?:pub(?:\([a-z]+\))?\s+)?(?:async\s+)?fn\s+(\w+)\s*[(<]")],
 }
 JS_WRAPPER = re.compile(
-    r"function\s+(\w+)\s*\(([^)]*)\)[^{;]*\{\s*return\s+(?:await\s+)?([\w.$]+)\(([^()]*)\)\s*;?\s*\}"
+    r"function\s+(\w+)\s*\(([^)]*)\)[^{;\n]*\{\s*return\s+(?:await\s+)?([\w.$]+)\(([^()]*)\)\s*;?\s*\}"
 )
 PY_WRAPPER = re.compile(
     r"^def\s+(\w+)\s*\(([^)]*)\)[^:\n]*:\s*\n\s+return\s+([\w.]+)\(([^()]*)\)\s*$", re.M
@@ -69,11 +73,33 @@ def is_test(path):
 
 
 def is_support(path):
-    return bool(TEST_SUPPORT.search(os.path.basename(path)))
+    """A test kit by name anywhere, or a helper-like name inside a test folder.
+    A production file that is named helpers.ts is not test support."""
+    base = os.path.basename(path)
+    return bool(TEST_KIT.search(base) or (TEST_DIR.search(path) and TEST_SUPPORT_NAME.search(base)))
+
+
+def clean_paths(root, paths):
+    """Turn each path into a path relative to the root. Return (paths, missing)."""
+    out, missing = [], []
+    base = os.path.abspath(root)
+    for p in paths:
+        cands = [p] if os.path.isabs(p) else [os.path.join(base, p), os.path.abspath(p)]
+        hit = next((c for c in cands if os.path.exists(c)), None)
+        if hit is None:
+            missing.append(p)
+            continue
+        rel = os.path.relpath(os.path.abspath(hit), base)
+        if rel.startswith(".."):
+            missing.append(p)
+        else:
+            out.append("" if rel == "." else rel.replace(os.sep, "/"))
+    return out, missing
 
 
 def list_files(root, paths):
     """Use git when it is available, so ignored files stay out."""
+    paths, _ = clean_paths(root, paths)
     found = []
     try:
         out = subprocess.run(
@@ -93,9 +119,10 @@ def list_files(root, paths):
             continue
         if any(p in SKIP_DIRS for p in parts[:-1]):
             continue
-        if paths and not any(rel == p or rel.startswith(p.rstrip("/") + "/") for p in paths):
+        if paths and not any(p == "" or rel == p or rel.startswith(p.rstrip("/") + "/") for p in paths):
             continue
-        if os.path.isfile(os.path.join(root, rel)):
+        full = os.path.join(root, rel)
+        if os.path.isfile(full) and not os.path.islink(full):
             keep.append(rel)
     return keep
 
@@ -109,11 +136,13 @@ def norm(line):
     return re.sub(r"\s+", " ", line.strip())
 
 
-def find_duplicates(root, files, window):
+def find_duplicates(root, files, window, include_tests=False):
     """Hash each run of `window` meaningful lines. A hash seen twice marks a copy."""
     seen = collections.defaultdict(list)
     sig_count = {}
     for rel in files:
+        if not include_tests and (is_test(rel) or is_support(rel)):
+            continue
         sig = [(i + 1, norm(l)) for i, l in enumerate(read_lines(root, rel)) if not NOISE.match(l.strip())]
         sig_count[rel] = len(sig)
         for k in range(len(sig) - window + 1):
@@ -135,10 +164,14 @@ def find_duplicates(root, files, window):
                 entry = pairs[(names[a], names[b])]
                 entry["windows"] += 1
                 if entry["example"] is None:
-                    entry["example"] = {r: [n[0], n[-1]] for r, n in locs[:2]}
+                    mine = [(r, n) for r, n in locs if r == names[a]]
+                    theirs = [(r, n) for r, n in locs if r == names[b]]
+                    pick = [mine[0], theirs[1] if a == b else theirs[0]]
+                    entry["example"] = [[r, n[0], n[-1]] for r, n in pick]
     per_file = collections.Counter(rel for rel, _ in covered)
     total = sum(sig_count.values())
     return {
+        "tests_included": include_tests,
         "window": window,
         "meaningful_lines": total,
         "duplicated_lines": len(covered),
@@ -203,18 +236,22 @@ def find_wrappers(root, files):
         text = "\n".join(read_lines(root, rel))
         for m in rx.finditer(text):
             name, params, target, args = m.groups()
+            if "=" in params:
+                continue  # a default value adds behaviour
+            line = text.count("\n", 0, m.start()) + 1
+            if lang == "py" and line > 1 and text.split("\n")[line - 2].lstrip().startswith("@"):
+                continue  # a decorator adds behaviour
             if param_names(params) == param_names(args) and name != target.split(".")[-1]:
-                line = text.count("\n", 0, m.start()) + 1
                 rows.append({"file": rel, "line": line, "name": name, "forwards_to": target})
     return rows
 
 
-def scan(root, paths, window, max_lines):
+def scan(root, paths, window, max_lines, include_tests=False):
     files = list_files(root, paths)
     return {
         "root": os.path.abspath(root),
         "files_scanned": len(files),
-        "duplicates": find_duplicates(root, files, window),
+        "duplicates": find_duplicates(root, files, window, include_tests),
         "large_files": find_large(root, files, max_lines),
         "repeated_names": find_repeated_names(root, files),
         "forwarding_wrappers": find_wrappers(root, files),
@@ -229,24 +266,26 @@ def render(res, top, max_lines):
         "",
         "%d of %d meaningful lines (%s%%) sit in a run of %d lines that appears more than once."
         % (d["duplicated_lines"], d["meaningful_lines"], d["duplicated_percent"], d["window"]),
+        "Pairs found: %d." % len(d["top_pairs"]),
+        "Test files are %s." % ("included" if d["tests_included"] else "left out (use test-diet for tests, or pass --include-tests)"),
         "",
     ]
     if d["top_pairs"]:
         out.append("Pairs with the most shared windows:")
         out.append("")
         for p in d["top_pairs"][:top]:
-            ex = "; ".join("%s:%d-%d" % (f, a, b) for f, (a, b) in (p["example"] or {}).items())
+            ex = "; ".join("%s:%d-%d" % tuple(e) for e in (p["example"] or []))
             same = " (same file)" if p["a"] == p["b"] else ""
             out.append("- %d windows: `%s` and `%s`%s. Example: %s" % (p["windows"], p["a"], p["b"], same, ex))
         out.append("")
-    out += ["## Large files", "", "Production files over %d lines:" % max_lines, ""]
+    out += ["## Large files", "", "Production files over %d lines: %d." % (max_lines, len(res["large_files"])), ""]
     out += ["- %d lines: `%s`" % (r["lines"], r["file"]) for r in res["large_files"][:top]] or ["- none"]
-    out += ["", "## Same name in several files", ""]
+    out += ["", "## Same name in several files", "", "Names found: %d." % len(res["repeated_names"]), ""]
     out += [
         "- `%s` in %s" % (r["name"], ", ".join("`%s`" % f for f in r["files"][:4]))
         for r in res["repeated_names"][:top]
     ] or ["- none"]
-    out += ["", "## Forwarding wrappers", "", "Each function below only calls another function with its own arguments. Check its callers, then inline it.", ""]
+    out += ["", "## Forwarding wrappers", "", "Wrappers found: %d." % len(res["forwarding_wrappers"]), "", "Each function below only calls another function with its own arguments. Check its callers, then inline it.", ""]
     out += [
         "- `%s:%d` `%s` forwards to `%s`" % (r["file"], r["line"], r["name"], r["forwards_to"])
         for r in res["forwarding_wrappers"][:top]
@@ -262,9 +301,22 @@ def main(argv=None):
     ap.add_argument("--window", type=int, default=8, help="meaningful lines per duplicate window (default 8)")
     ap.add_argument("--max-lines", type=int, default=600, help="large-file limit (default 600)")
     ap.add_argument("--top", type=int, default=10, help="rows per section (default 10)")
+    ap.add_argument("--include-tests", action="store_true", help="count test files in the duplicate section (default: leave them out)")
     ap.add_argument("--json", action="store_true", help="print JSON, not Markdown")
     args = ap.parse_args(argv)
-    res = scan(args.root, args.paths, args.window, args.max_lines)
+    if args.window < 2:
+        ap.error("--window must be 2 or more")
+    if not os.path.isdir(args.root):
+        sys.stderr.write("slop_scan: root is not a folder: %s\n" % args.root)
+        return 2
+    _, missing = clean_paths(args.root, args.paths)
+    if missing:
+        sys.stderr.write("slop_scan: path not found under the root: %s\n" % ", ".join(missing))
+        return 2
+    res = scan(args.root, args.paths, args.window, args.max_lines, args.include_tests)
+    if res["files_scanned"] == 0:
+        sys.stderr.write("slop_scan: no source files matched. Check --root and the paths.\n")
+        return 2
     if args.json:
         json.dump(res, sys.stdout, indent=2)
         sys.stdout.write("\n")

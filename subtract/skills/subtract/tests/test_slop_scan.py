@@ -113,6 +113,70 @@ class SlopScanTest(unittest.TestCase):
         after = {p: p.stat().st_mtime_ns for p in Path(self.root).rglob("*") if p.is_file()}
         self.assertEqual(before, after)
 
+    def test_example_belongs_to_the_pair(self):
+        write(self.root, "bin.py", "x = 1\n" + BLOCK + "\n")
+        write(self.root, "one.py", "y = 2\n" + BLOCK + "\n")
+        write(self.root, "two.py", "z = 3\n" + BLOCK + "\n")
+        res = slop.scan(self.root, [], 8, 600)
+        for pair in res["duplicates"]["top_pairs"]:
+            files = [e[0] for e in pair["example"]]
+            self.assertEqual(sorted(files), sorted([pair["a"], pair["b"]]))
+
+    def test_same_file_example_shows_two_ranges(self):
+        write(self.root, "src/a.ts", "function a() {\n%s\n}\nfunction b() {\n%s\n}\n" % (BLOCK, BLOCK))
+        res = slop.scan(self.root, [], 8, 600)
+        ex = res["duplicates"]["top_pairs"][0]["example"]
+        self.assertEqual(len(ex), 2)
+        self.assertNotEqual(ex[0][1], ex[1][1])
+
+    def test_test_files_are_left_out_of_duplicates_by_default(self):
+        write(self.root, "src/a.test.ts", "test('a', () => {\n%s\n});\n" % BLOCK)
+        write(self.root, "src/b.test.ts", "test('b', () => {\n%s\n});\n" % BLOCK)
+        self.assertEqual(slop.scan(self.root, [], 8, 600)["duplicates"]["duplicated_lines"], 0)
+        self.assertGreater(slop.scan(self.root, [], 8, 600, include_tests=True)["duplicates"]["duplicated_lines"], 0)
+
+    def test_production_file_named_helpers_is_scanned(self):
+        big = "\n".join("const x%d = %d;" % (i, i) for i in range(700))
+        write(self.root, "src/helpers.ts", big)
+        res = slop.scan(self.root, [], 8, 600)
+        self.assertEqual([r["file"] for r in res["large_files"]], ["src/helpers.ts"])
+
+    def test_wrapper_with_a_default_or_a_decorator_is_not_flagged(self):
+        write(self.root, "pkg/a.py", "def load(uid, db=None):\n    return fetch(uid, db)\n")
+        write(self.root, "pkg/b.py", "@cached\ndef load_two(uid, db):\n    return fetch(uid, db)\n")
+        self.assertEqual(slop.scan(self.root, [], 8, 600)["forwarding_wrappers"], [])
+
+    def test_declaration_lines_do_not_make_the_regex_crawl(self):
+        import time
+        write(self.root, "types/a.ts", "declare function f(a: string): void\n" * 6000)
+        start = time.monotonic()
+        slop.scan(self.root, [], 8, 600)
+        self.assertLess(time.monotonic() - start, 5)
+
+    def test_symlinked_file_is_not_a_copy(self):
+        write(self.root, "src/a.ts", "export function a() {\n%s\n}\n" % BLOCK)
+        os.symlink(os.path.join(self.root, "src/a.ts"), os.path.join(self.root, "src/b.ts"))
+        self.assertEqual(slop.scan(self.root, [], 8, 600)["duplicates"]["duplicated_lines"], 0)
+
+    def test_paths_are_cleaned_against_the_root(self):
+        write(self.root, "src/a.ts", "const a = 1;\n")
+        for p in (".", "./src", "src/a.ts", os.path.join(self.root, "src")):
+            self.assertEqual(slop.scan(self.root, [p], 8, 600)["files_scanned"], 1, p)
+
+    def test_cli_fails_on_a_missing_path_and_a_missing_root(self):
+        write(self.root, "src/a.ts", "const a = 1;\n")
+        self.assertEqual(slop.main(["--root", self.root, "nope"]), 2)
+        self.assertEqual(slop.main(["--root", os.path.join(self.root, "none")]), 2)
+
+    def test_cli_fails_when_nothing_matches(self):
+        os.makedirs(os.path.join(self.root, "empty"))
+        self.assertEqual(slop.main(["--root", os.path.join(self.root, "empty")]), 2)
+
+    def test_include_lines_and_pragma_are_not_noise(self):
+        self.assertIsNone(slop.NOISE.match("#include <stdio.h>"))
+        self.assertIsNone(slop.NOISE.match("*args,"))
+        self.assertIsNotNone(slop.NOISE.match("# a comment"))
+
 
 if __name__ == "__main__":
     unittest.main()

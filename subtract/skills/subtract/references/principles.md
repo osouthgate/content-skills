@@ -52,7 +52,8 @@ with the first.
 
 When nobody outside the repository depends on the old API, change every caller
 and delete the old one in the same change. Update tests to the new contract.
-Delete tests that only guard the old shape.
+A test that exists only to guard the deleted code goes with it. Hand any other
+test that blocks the change to test-diet.
 
 ## Slop the scanner cannot see
 

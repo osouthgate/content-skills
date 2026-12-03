@@ -10,7 +10,7 @@ implementation.
 ## Edit 1: break the behaviour
 
 Make a change in the production code, never in the test. Pick one that a user
-would call a bug.
+would call a bug. Run it. A test you plan to delete needs a real run.
 
 | Mutation | Example |
 |---|---|
@@ -29,8 +29,9 @@ How to run it safely:
 5. Run the test again. It must pass.
 
 Write down the mutation and the failure message. That record is a kill
-witness. A test that survives every mutation you can think of is a candidate
-for deletion.
+witness. A test that survives every mutation you ran is a candidate for rewrite or
+deletion. A surviving test can also mean that the behaviour has no protection
+at all. Before you delete, check that another test covers it.
 
 Common reasons a test survives:
 
@@ -59,8 +60,8 @@ feature is broken for another reason.
 |---|---|---|
 | fails | passes | Keep. |
 | fails | fails | Rewrite to the public interface. |
-| passes | passes | Delete. It proves nothing. |
-| passes | fails | Delete. It proves nothing and it costs upkeep. |
+| passes | passes | Rewrite it. Delete it only if another test covers the behaviour (SKILL.md, step 7). |
+| passes | fails | Rewrite it, or delete it on the same condition. It proves nothing and it costs upkeep. |
 
 ## When to skip a new test
 

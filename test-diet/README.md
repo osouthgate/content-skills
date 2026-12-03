@@ -17,12 +17,13 @@ to account for every deleted test.
 |---|---|
 | Trim bloated or weak tests | `test-diet` |
 | Remove code slop, with the same behaviour | `subtract` |
-| Find the root cause of a fault or a red test | `5-whys` |
+| Fix a failing test | Fix the test or the code. For the root cause, use `5-whys` |
 | Make CI faster | `ci-optimiser` |
 
-`ci-optimiser` guards CI so that no test stops running. `test-diet` removes
-tests on purpose, with a written account. When both apply, say in the pull
-request that the removals are deliberate. Do not switch the guard off.
+`ci-optimiser` has a script, `diff-guard.ts tests`, that fails when a test
+disappears from a JUnit report. `test-diet` removes and merges tests on purpose,
+with a written account. The script will flag those changes, and flags renames
+too. List them in the pull request and say that they are deliberate.
 
 ## The audit
 
@@ -32,11 +33,14 @@ python3 test-diet/skills/test-diet/scripts/test_audit.py --root . --json
 python3 test-diet/skills/test-diet/scripts/test_audit.py --root . --assert-pattern '\bmustHold\('
 ```
 
-It needs Python 3.9 or later. It reads files and changes none. It knows test
+It needs Python 3.9 or later. It reads files and changes none. It exits with
+2 when the root or a path does not exist, or when nothing matches. It knows test
 styles for TypeScript and JavaScript (`test(`, `it(`), Python (`def test_`)
 and Go (`func Test`). It reports:
 
-- test lines against source lines, and test files over twice their source;
+- test lines against source lines, and test files over twice their source (a
+  test file pairs with the source file of the same name and language; an
+  ambiguous name gives no pair);
 - tests with no assertion, and skipped tests;
 - tests that sleep;
 - tests with more mock set-up than assertions;

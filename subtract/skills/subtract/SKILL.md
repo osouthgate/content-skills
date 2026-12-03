@@ -1,7 +1,7 @@
 ---
 name: subtract
 description: Make a code base smaller and simpler without changing what it does. Find and remove dead, duplicated and forwarding code, check the git history before each deletion, and keep a cut only if the code is easier to read afterwards. Use for "too much code", "code slop", "duplicated code", "dead code", "simplify this module", "reduce reader load", or "clean up this AI-written code". Not for the root cause of a fault (use 5-whys). Not for trimming tests (use test-diet).
-when_to_use: The user wants less code, less duplication or fewer layers, with the same behaviour. For a bug, use 5-whys. For tests, use test-diet. For slow CI, use ci-optimiser.
+when_to_use: The user wants less code, less duplication or fewer layers in an area, with the same behaviour and a measured result. For a quick tidy of the diff you just wrote, the built-in simplify skill may be enough. For a bug, use 5-whys. For tests, use test-diet. For slow CI, use ci-optimiser.
 argument-hint: "[folder, file or branch]"
 ---
 
@@ -16,8 +16,10 @@ folder. Below, `SKILL` means that folder.
 
 ## Steps
 
-1. **Set the scope.** Use the folder, file or branch the user names. With no
-   name, use the diff against the default branch, including the working tree.
+1. **Set the scope and start clean.** Use the folder, file or branch the user
+   names. With no name, use the commits on this branch that differ from the
+   default branch. Run `git status`. If it shows uncommitted work, stop and ask
+   the user to commit or set it aside. Never mix your cuts with their edits.
    Work on a branch. Never cut on the default branch.
 2. **Measure first.** Run the scanner and keep its numbers as the baseline.
 
@@ -27,8 +29,11 @@ folder. Below, `SKILL` means that folder.
 
    It reports duplicate windows, large files, one name defined in several
    files, and functions that only forward to another function. It needs
-   Python 3.9 or later and nothing else. It changes no file. Each row is a
-   place to look, not a verdict. Add `--json` to read the rows with a script.
+   Python 3.9 or later and nothing else. It changes no file. It leaves test
+   files out of the duplicate section (pass `--include-tests` to count them),
+   because test-diet owns tests. It exits with 2 when the root or a path does
+   not exist, or when nothing matches. Each row is a place to look, not a
+   verdict. Add `--json` to read the rows with a script.
 3. **Read the history before you delete.** For each candidate, find out why it
    exists. Use `git log -S'<name>' --oneline -- <file>`, `git blame -w -L`,
    and the text of the pull request or issue that added it. Cite what the
@@ -37,7 +42,11 @@ folder. Below, `SKILL` means that folder.
    - A guard, a retry, an odd order of steps or a comment that names an
      outside rule is not dead code until the record says why it is there.
    - No caller, no test, and a record that gives no reason: cut it, in its own
-     commit, with a note in the message. A revert is then one command.
+     commit, with a note in the message. To undo it, run `git revert <commit>`.
+   - "No caller" is a claim to prove. Search for the name as a string. Check
+     config files, scripts, CI files, docs, plugin manifests, `package.json`
+     entry points, and dynamic loading or reflection. Check whether the symbol
+     is exported for outside users.
    - This step asks why a design is the way it is. To ask why a fault happened,
      use 5-whys.
 4. **Pin behaviour before you move structure.** Write a characterisation test,
@@ -71,8 +80,10 @@ folder. Below, `SKILL` means that folder.
 ## Rules
 
 - Change no behaviour. A bug you find goes in its own change.
-- Never delete or weaken a test to make a cut pass. If a test blocks a cut,
-  the test is either right or pinned to internals. Decide which, with
+- Never delete or weaken a test to make a cut pass. When you delete an API,
+  update its tests to the new contract in the same change. A test that exists
+  only to guard code you deleted goes with that code. If any other test blocks
+  a cut, the test is either right or pinned to internals. Decide which with
   test-diet, in a separate commit.
 - Never remove a comment or a guard that names an outside constraint until you
   have checked that constraint.

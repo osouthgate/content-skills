@@ -1,4 +1,5 @@
 import importlib.util
+import os
 import tempfile
 import unittest
 from pathlib import Path
@@ -114,6 +115,91 @@ class TestAuditTest(unittest.TestCase):
         text = audit.render(run(self.root), 10, 60)
         for heading in ("## Tests with no assertion", "## Skipped tests", "## Tests with the same shape", "## Helpers defined in several test-support files"):
             self.assertIn(heading, text)
+
+    def test_code_after_the_last_test_is_not_part_of_it(self):
+        text = (
+            "test('one', () => {\n  assert.equal(1, 1);\n});\n"
+            "async function later() {\n  await new Promise((r) => setTimeout(r, 5));\n}\n"
+        )
+        write(self.root, "src/a.test.ts", text)
+        res = run(self.root)
+        self.assertEqual(res["sleeps"], [])
+        self.assertEqual(res["totals"]["tests"], 1)
+
+    def test_test_length_stops_at_the_closing_line(self):
+        text = "test('big', () => {\n" + "  step();\n" * 30 + "  assert.ok(1);\n});\n" + "// filler\n" * 80
+        write(self.root, "src/a.test.ts", text)
+        self.assertEqual(run(self.root, long_lines=60)["long_tests"], [])
+
+    def test_python_decorator_skip_is_found(self):
+        write(self.root, "tests/test_a.py", "import pytest\n\n\n@pytest.mark.skip(reason='later')\ndef test_one():\n    pass\n")
+        res = run(self.root)
+        self.assertEqual(len(res["skipped"]), 1)
+        self.assertEqual(res["no_assertion"], [])
+
+    def test_a_title_with_the_word_skip_is_not_skipped(self):
+        write(self.root, "src/a.test.ts", "test('skip the queue', () => {\n  doThing();\n});\n")
+        res = run(self.root)
+        self.assertEqual(res["skipped"], [])
+        self.assertEqual(len(res["no_assertion"]), 1)
+
+    def test_todo_is_skipped_not_weak(self):
+        write(self.root, "src/a.test.ts", "it.todo('later');\n")
+        res = run(self.root)
+        self.assertEqual(len(res["skipped"]), 1)
+        self.assertEqual(res["no_assertion"], [])
+
+    def test_more_assertion_styles_count(self):
+        write(self.root, "tests/test_a.py", "def test_one():\n    with pytest.raises(ValueError):\n        go()\n")
+        write(self.root, "src/a_test.go", "func TestOne(t *testing.T) {\n\trequire.Equal(t, 1, 1)\n}\n")
+        self.assertEqual(run(self.root)["no_assertion"], [])
+
+    def test_a_title_on_the_next_line_is_found(self):
+        write(self.root, "src/a.test.ts", "test(\n  'wrapped title',\n  () => {\n    assert.ok(1);\n  },\n);\n")
+        res = run(self.root)
+        self.assertEqual(res["totals"]["tests"], 1)
+
+    def test_production_helpers_file_is_not_test_support(self):
+        write(self.root, "src/helpers.ts", "export function formatName() {\n  return 1;\n}\n")
+        write(self.root, "src/other/helpers.ts", "export function formatName() {\n  return 2;\n}\n")
+        self.assertEqual(run(self.root)["repeated_helpers"], [])
+
+    def test_pairing_is_stable_and_uses_the_same_language(self):
+        write(self.root, "src/foo.go", "package a\n")
+        write(self.root, "src/foo.py", "x = 1\n")
+        write(self.root, "src/foo.tsx", "export const a = 1;\n")
+        write(self.root, "src/foo.test.ts", "\n".join(["test('t', () => {", "  assert.ok(1);", "});"] * 5))
+        first = run(self.root)["oversized_pairs"]
+        for _ in range(5):
+            self.assertEqual(run(self.root)["oversized_pairs"], first)
+        self.assertEqual(first[0]["source"], "src/foo.tsx")
+
+    def test_pairing_crosses_folders_when_the_name_is_unique(self):
+        write(self.root, "src/thing.py", "x = 1\n")
+        write(self.root, "tests/test_thing.py", "def test_a():\n    assert 1\n\n\ndef test_b():\n    assert 2\n")
+        self.assertEqual(run(self.root)["oversized_pairs"][0]["source"], "src/thing.py")
+
+    def test_an_ambiguous_name_gives_no_pair(self):
+        write(self.root, "a/thing.py", "x = 1\n")
+        write(self.root, "b/thing.py", "x = 1\n")
+        write(self.root, "tests/test_thing.py", "def test_a():\n    assert 1\n\n\ndef test_b():\n    assert 2\n")
+        self.assertEqual(run(self.root)["oversized_pairs"], [])
+
+    def test_cli_fails_on_a_missing_path_and_an_empty_scan(self):
+        write(self.root, "src/a.test.ts", "test('t', () => {\n  assert.ok(1);\n});\n")
+        self.assertEqual(audit.main(["--root", self.root, "nope"]), 2)
+        os.makedirs(os.path.join(self.root, "empty"))
+        self.assertEqual(audit.main(["--root", os.path.join(self.root, "empty")]), 2)
+
+    def test_a_bad_assert_pattern_is_a_usage_error(self):
+        write(self.root, "src/a.test.ts", "test('t', () => {\n  assert.ok(1);\n});\n")
+        with self.assertRaises(SystemExit) as ctx:
+            audit.main(["--root", self.root, "--assert-pattern", "("])
+        self.assertEqual(ctx.exception.code, 2)
+
+    def test_sections_show_their_totals(self):
+        write(self.root, "src/a.test.ts", "test('runs', () => {\n  doThing();\n});\n")
+        self.assertIn("Found: 1.", audit.render(run(self.root), 10, 60))
 
 
 if __name__ == "__main__":
