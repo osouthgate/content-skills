@@ -32,6 +32,10 @@ Use `~/.cursor/skills/` or `~/.agents/skills/` in place of `~/.codex/skills/` fo
 /flowcode migrate the billing module to the new client and keep the tests green
 ```
 
+## What the portable route adds for fan-out
+
+When several agents run at once, the plan names the shape (slices or race). A race also names its selection rule (first pass, rank all or best-of). Every task ends in PASS, ISSUES or BLOCKED. A task with no proof, or no result, is a gap, and a gap is never a pass. These rules are adapted from pstack's `swarm` (MIT). See [NOTICE.md](NOTICE.md).
+
 ## What the portable route will not do
 
 - Commit, push, publish or deploy unless you ask.
