@@ -5,7 +5,7 @@
     "url": "https://github.com/osouthgate"
   },
   "metadata": {
-    "description": "Content and workflow plugins for Claude Code: transcripts, autonomous planning, session handoff, worktree clean-up, disk/Docker clean-up, CI optimisation, Five Whys, code subtraction, test trimming, vacuous-pass checks and exact quality terms.",
+    "description": "Content and workflow plugins for Claude Code: transcripts, autonomous planning, session handoff, worktree clean-up, disk/Docker clean-up, CI optimisation, Five Whys, code subtraction, test trimming, vacuous-pass checks exact quality terms and a self-check.",
     "version": "0.9.0"
   },
   "plugins": [
@@ -78,6 +78,11 @@
       "name": "exact-term",
       "source": "./exact-term",
       "description": "Turn a vague quality word into one exact, named term and a check that can fail: perceived latency, idempotent, liveness, linearizability and more."
+    },
+    {
+      "name": "check-my-work",
+      "source": "./check-my-work",
+      "description": "Ask 'am I doing this right?' before you report done: understand the ask, a check that can fail, the cause, only what is needed, and scope."
     }
   ]
 }
