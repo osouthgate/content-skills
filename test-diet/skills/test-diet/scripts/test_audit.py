@@ -136,26 +136,111 @@ def paren_depth(line):
 def find_end(lines, i):
     """Return the index of the last line of the test that starts at line i.
 
-    A test ends at its closing line (the first later line at the same or a lower
-    indent, kept when it is only a closer such as `});`), or at the start line for a
-    one-line test. Code after the closing line is not part of the test."""
-    first = lines[i]
-    n = indent_of(first)
-    stripped = first.strip()
-    if stripped.endswith(";") and paren_depth(first) == 0 and "{" not in stripped.split("=>")[-1].rstrip(");"):
-        return i
+    A Python test ends where the indent falls back, after the header. Triple-quoted
+    strings and comment lines do not count. Any other language ends at the bracket
+    that closes the test call or function, found by counting brackets while it
+    skips strings, template literals and comments. Code after that line is not part
+    of the test."""
+    if lines[i].lstrip().startswith(("def ", "async def ")):
+        return find_end_indent(lines, i)
+    return find_end_brackets(lines, i)
+
+
+def find_end_indent(lines, i):
+    n = indent_of(lines[i])
     j = i
-    if stripped.startswith(("def ", "async def ", "func ")):
-        depth = paren_depth(first)
-        while depth > 0 and j + 1 < len(lines):
-            j += 1
-            depth += paren_depth(lines[j])
+    depth = paren_depth(lines[i])
+    while depth > 0 and j + 1 < len(lines):
+        j += 1
+        depth += paren_depth(lines[j])
+    triple = None
     for k in range(j + 1, len(lines)):
         line = lines[k]
-        if not line.strip():
+        if triple:
+            if line.count(triple) % 2 == 1:
+                triple = None
+            continue
+        if not line.strip() or line.lstrip().startswith("#"):
             continue
         if indent_of(line) <= n:
-            return k if line.lstrip().startswith(("}", ")", "]")) else k - 1
+            return k - 1
+        for q in ('"""', "'''"):
+            if line.count(q) % 2 == 1:
+                triple = q
+    return len(lines) - 1
+
+
+REGEX_AFTER = "(,=:[!&|?{};+-*%<>~^"
+
+
+def regex_end(line, c):
+    """If a regular expression literal starts at line[c], return the index after it."""
+    j = c + 1
+    in_class = False
+    while j < len(line):
+        ch = line[j]
+        if ch == "\\":
+            j += 2
+            continue
+        if ch == "[":
+            in_class = True
+        elif ch == "]":
+            in_class = False
+        elif ch == "/" and not in_class:
+            return j + 1
+        j += 1
+    return None
+
+
+def find_end_brackets(lines, i):
+    depth = 0
+    started = False
+    state = None  # None, a quote character, or "/*"
+    prev = ""  # the last meaningful character outside strings and comments
+    for k in range(i, len(lines)):
+        line = lines[k]
+        c = 0
+        while c < len(line):
+            ch = line[c]
+            two = line[c:c + 2]
+            if state is None:
+                if two == "//":
+                    break
+                if two == "/*":
+                    state = "/*"
+                    c += 2
+                    continue
+                if ch == "/" and (prev == "" or prev in REGEX_AFTER):
+                    end = regex_end(line, c)
+                    if end:
+                        prev = "/"
+                        c = end
+                        continue
+                if ch in "'\"`":
+                    state = ch
+                elif ch in "({[":
+                    depth += 1
+                    started = True
+                elif ch in ")}]":
+                    depth -= 1
+            elif state == "/*":
+                if two == "*/":
+                    state = None
+                    c += 2
+                    continue
+            else:
+                if ch == "\\":
+                    c += 2
+                    continue
+                if ch == state:
+                    state = None
+            if state is None and not ch.isspace():
+                prev = ch
+            c += 1
+        if state in ("'", '"'):
+            state = None  # a plain string cannot run past the end of its line
+        if started and depth <= 0 and state is None:
+            return k
     return len(lines) - 1
 
 
@@ -230,6 +315,8 @@ def source_for(test_rel, by_stem):
     cands = sorted(p for p in by_stem.get(stem_of(test_rel), []) if FAMILY.get(os.path.splitext(p)[1]) == fam)
     if not cands:
         return None
+    exact = [p for p in cands if os.path.splitext(p)[1] == os.path.splitext(test_rel)[1]]
+    cands = exact or cands
     if len(cands) == 1:
         return cands[0]
     tdir = os.path.dirname(test_rel)

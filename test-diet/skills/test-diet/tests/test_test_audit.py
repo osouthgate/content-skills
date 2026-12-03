@@ -201,6 +201,65 @@ class TestAuditTest(unittest.TestCase):
         write(self.root, "src/a.test.ts", "test('runs', () => {\n  doThing();\n});\n")
         self.assertIn("Found: 1.", audit.render(run(self.root), 10, 60))
 
+    def test_js_template_literal_at_column_zero_keeps_the_assertion(self):
+        text = "test('sql', () => {\n  const q = `\nSELECT 1\n`;\n  expect(run(q)).toBe(1);\n});\n"
+        write(self.root, "src/a.test.ts", text)
+        self.assertEqual(run(self.root)["no_assertion"], [])
+
+    def test_js_comment_at_column_zero_keeps_the_assertion(self):
+        text = "test('c', () => {\n// a note at column zero\n  assert.ok(1);\n});\n"
+        write(self.root, "src/a.test.ts", text)
+        self.assertEqual(run(self.root)["no_assertion"], [])
+
+    def test_braces_inside_strings_do_not_end_a_test(self):
+        text = "test('s', () => {\n  const a = '}';\n  const b = \"})\";\n  assert.ok(a + b);\n});\n"
+        write(self.root, "src/a.test.ts", text)
+        self.assertEqual(run(self.root)["no_assertion"], [])
+
+    def test_python_triple_quoted_string_at_column_zero_keeps_the_assertion(self):
+        text = 'def test_doc():\n    text = """\nline at column zero\n"""\n    assert text\n'
+        write(self.root, "tests/test_a.py", text)
+        self.assertEqual(run(self.root)["no_assertion"], [])
+
+    def test_python_comment_at_column_zero_keeps_the_assertion(self):
+        write(self.root, "tests/test_a.py", "def test_c():\n# note\n    assert 1\n")
+        self.assertEqual(run(self.root)["no_assertion"], [])
+
+    def test_go_raw_string_and_label_keep_the_assertion(self):
+        text = "func TestRaw(t *testing.T) {\n\tq := `\nSELECT 1\n`\nretry:\n\trequire.Equal(t, q, q)\n}\n"
+        write(self.root, "src/a_test.go", text)
+        res = run(self.root)
+        self.assertEqual(res["no_assertion"], [])
+        self.assertEqual(res["totals"]["tests"], 1)
+
+    def test_two_tests_in_a_row_stay_apart(self):
+        text = "test('a', () => {\n  assert.ok(1);\n});\ntest('b', () => {\n  doThing();\n});\n"
+        write(self.root, "src/a.test.ts", text)
+        res = run(self.root)
+        self.assertEqual([w["title"] for w in res["no_assertion"]], ["b"])
+
+    def test_exact_extension_wins_in_pairing(self):
+        write(self.root, "src/foo.ts", "export const a = 1;\n")
+        write(self.root, "src/foo.tsx", "export const b = 2;\n")
+        write(self.root, "src/foo.spec.tsx", "\n".join(["test('t', () => {", "  assert.ok(1);", "});"] * 5))
+        self.assertEqual(run(self.root)["oversized_pairs"][0]["source"], "src/foo.tsx")
+
+    def test_regex_literal_with_quotes_does_not_swallow_the_next_test(self):
+        text = (
+            "test('a', () => {\n  for (const m of text.matchAll(/error: ['\"]([a-z]+)['\"]/g)) codes.add(m[1]);\n"
+            "  assert.ok(codes);\n});\n"
+            "test('b', () => {\n  assert.ok(2);\n});\n"
+        )
+        write(self.root, "src/a.test.ts", text)
+        res = run(self.root)
+        self.assertEqual(res["totals"]["tests"], 2)
+        self.assertEqual(res["no_assertion"], [])
+
+    def test_division_is_not_a_regex(self):
+        text = "test('d', () => {\n  const half = total / 2; // it's fine\n  assert.equal(half, 1);\n});\ntest('e', () => {\n  assert.ok(1);\n});\n"
+        write(self.root, "src/a.test.ts", text)
+        self.assertEqual(run(self.root)["totals"]["tests"], 2)
+
 
 if __name__ == "__main__":
     unittest.main()
