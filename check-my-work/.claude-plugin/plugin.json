@@ -1,6 +1,6 @@
 {
   "name": "check-my-work",
-  "description": "Ask 'am I doing this right?' before you report done: did I understand the ask, can my check fail, did I find the cause, did I add only what is needed, did I stay in scope.",
+  "description": "Check your own work before you say done: goal, real result, proof that can fail, scope and open points. Works for code, writing, research and operations.",
   "version": "0.1.0",
   "author": {
     "name": "Oliver Southgate",
@@ -9,5 +9,13 @@
   "homepage": "https://github.com/osouthgate/content-skills",
   "repository": "https://github.com/osouthgate/content-skills",
   "license": "MIT",
-  "keywords": ["self-check", "verification", "quality", "review", "claude", "codex", "cursor"]
+  "keywords": [
+    "self-check",
+    "verification",
+    "quality",
+    "review",
+    "claude",
+    "codex",
+    "cursor"
+  ]
 }

@@ -62,6 +62,8 @@ Every task, whether you or an agent does it, ends in one result. A parallel agen
 
 A task that measures a commit or a build names the exact commit and the method in its brief: the number of samples, what one sample is, and the order. The note records both.
 
+Before a build task returns PASS, the builder checks its own work: the goal, the real result, a proof that can fail, the scope and the open points (`check-my-work`, if installed; one line for a small task). The answers go in the note. Do not give them to the reviewer.
+
 ## 4. Parallel mode
 
 Only when the host gives you a way to start agents (Codex `spawn_agent`, Cursor `Task` sub-agents, Antigravity agents, or similar). Use that feature. Do not start agents through shell scripts or subprocesses you invent.

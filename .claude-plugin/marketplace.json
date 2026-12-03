@@ -82,7 +82,7 @@
     {
       "name": "check-my-work",
       "source": "./check-my-work",
-      "description": "Ask 'am I doing this right?' before you report done: understand the ask, a check that can fail, the cause, only what is needed, and scope."
+      "description": "Check your own work before you say done: goal, real result, proof that can fail, scope and open points. Works for code, writing, research and operations."
     }
   ]
 }
