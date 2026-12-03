@@ -1,0 +1,4 @@
+interface:
+  display_name: "Exact term"
+  short_description: "Turn a vague quality word into one exact term and a check that can fail"
+  default_prompt: "Use $exact-term to name the exact quality this request asks for, give its exact meaning, and write a check that can fail."

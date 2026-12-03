@@ -26,6 +26,8 @@ claude plugin install 5-whys@content-skills
 claude plugin install flowcode@content-skills
 claude plugin install subtract@content-skills
 claude plugin install test-diet@content-skills
+claude plugin install can-it-fail@content-skills
+claude plugin install exact-term@content-skills
 ```
 
 **Promise** has moved to its own repository, [osouthgate/promise](https://github.com/osouthgate/promise). It is no longer in this marketplace. Install it from there:
@@ -53,6 +55,8 @@ Codex and Cursor: see [its README](https://github.com/osouthgate/promise#codex-c
 - `flowcode` - Run a task as a staged multi-agent workflow: look, build, review. A thin router: on Claude Code it is one instruction (a dynamic workflow, haiku to look, sonnet to build, opus as the reviewer); on Codex, Cursor and other hosts it reads fuller step-by-step instructions. See [`flowcode/README.md`](flowcode/README.md).
 - `subtract` - Make a code base smaller and simpler with the same behaviour. A scanner finds duplicate windows, large files, repeated names and forwarding wrappers. The skill reads the git history before each deletion, pins behaviour, cuts in a set order, and keeps a cut only if reading gets easier. Not a root-cause skill: for a fault, use `5-whys`. Ideas adapted from [pstack](https://github.com/cursor/plugins/tree/main/pstack) by Lauren Tan (MIT; see `subtract/NOTICE.md`). See [`subtract/README.md`](subtract/README.md).
 - `test-diet` - Trim a test suite without losing protection. An audit finds tests with no assertion, skipped tests, sleeps, mock-heavy tests, same-shape tests and repeated helpers. The skill judges each weak test with two edits (break the behaviour, change the internals) and asks for an account of every deletion. For CI time, use `ci-optimiser`. Adapted from [pstack](https://github.com/cursor/plugins/tree/main/pstack) by Lauren Tan (MIT; see `test-diet/NOTICE.md`). See [`test-diet/README.md`](test-diet/README.md).
+- `can-it-fail` - Before you report a pass, show that the check looked at something and that it can fail. Counts what ran, looks for empty inputs (zero tests, empty glob, empty loop), and sees the check fail once. Catches the vacuous pass: a green that tested nothing. See [`can-it-fail/README.md`](can-it-fail/README.md).
+- `exact-term` - Turn a vague quality word ("snappy", "safe to retry", "never hangs") into one exact, named term and a check that can fail. A short table of seven terms with exact meanings, from idempotent and liveness to linearizability and perceived latency. See [`exact-term/README.md`](exact-term/README.md).
 
 For why the same disk growth returns, start at [`STORAGE_OPTIMIZATION.md`](STORAGE_OPTIMIZATION.md). Each installed skill carries its own prevention note.
 

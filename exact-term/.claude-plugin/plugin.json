@@ -1,0 +1,13 @@
+{
+  "name": "exact-term",
+  "description": "Turn a vague quality word into one exact, named term and a check that can fail: perceived latency, idempotent, liveness, linearizability and more.",
+  "version": "0.1.0",
+  "author": {
+    "name": "Oliver Southgate",
+    "url": "https://github.com/osouthgate"
+  },
+  "homepage": "https://github.com/osouthgate/content-skills",
+  "repository": "https://github.com/osouthgate/content-skills",
+  "license": "MIT",
+  "keywords": ["requirements", "vocabulary", "testing", "ux", "concurrency", "claude", "codex", "cursor"]
+}

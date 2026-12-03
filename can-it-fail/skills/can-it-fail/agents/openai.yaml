@@ -1,0 +1,4 @@
+interface:
+  display_name: "Can it fail?"
+  short_description: "Before you report a pass, show the check looked at something and can fail"
+  default_prompt: "Use $can-it-fail to show that this check ran on something and can fail, before you report a pass."

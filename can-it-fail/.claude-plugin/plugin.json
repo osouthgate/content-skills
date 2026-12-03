@@ -1,0 +1,13 @@
+{
+  "name": "can-it-fail",
+  "description": "Before you report a pass, show that the check looked at something and that it can fail. Catches the vacuous pass: a green check that tested nothing.",
+  "version": "0.1.0",
+  "author": {
+    "name": "Oliver Southgate",
+    "url": "https://github.com/osouthgate"
+  },
+  "homepage": "https://github.com/osouthgate/content-skills",
+  "repository": "https://github.com/osouthgate/content-skills",
+  "license": "MIT",
+  "keywords": ["testing", "verification", "vacuous-pass", "false-green", "ci", "claude", "codex", "cursor"]
+}
