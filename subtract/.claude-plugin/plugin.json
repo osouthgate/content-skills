@@ -1,0 +1,13 @@
+{
+  "name": "subtract",
+  "description": "Make a code base smaller and simpler without changing behaviour: find duplicate, dead and forwarding code, check the git history before each deletion, and keep a cut only if reading gets easier.",
+  "version": "0.1.0",
+  "author": {
+    "name": "Oliver Southgate",
+    "url": "https://github.com/osouthgate"
+  },
+  "homepage": "https://github.com/osouthgate/content-skills",
+  "repository": "https://github.com/osouthgate/content-skills",
+  "license": "MIT",
+  "keywords": ["refactor", "code-quality", "duplication", "dead-code", "simplify", "claude", "codex", "cursor"]
+}

@@ -1,0 +1,4 @@
+interface:
+  display_name: "Test diet"
+  short_description: "Trim bloated, weak and duplicated tests without losing protection"
+  default_prompt: "Use $test-diet to audit this test suite. Judge each candidate by breaking behaviour and by changing internals, then delete, merge or rewrite, and account for every deletion."

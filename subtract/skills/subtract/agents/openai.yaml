@@ -1,0 +1,4 @@
+interface:
+  display_name: "Subtract"
+  short_description: "Cut duplicated, dead and forwarding code without changing behaviour"
+  default_prompt: "Use $subtract to find and remove code slop in this folder. Measure first, check the git history before each deletion, and keep a cut only if the code is easier to read."

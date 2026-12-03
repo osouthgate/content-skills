@@ -24,6 +24,8 @@ claude plugin install disk-cleanup@content-skills
 claude plugin install ci-optimiser@content-skills
 claude plugin install 5-whys@content-skills
 claude plugin install flowcode@content-skills
+claude plugin install subtract@content-skills
+claude plugin install test-diet@content-skills
 ```
 
 **Promise** has moved to its own repository, [osouthgate/promise](https://github.com/osouthgate/promise). It is no longer in this marketplace. Install it from there:
@@ -49,6 +51,8 @@ Codex and Cursor: see [its README](https://github.com/osouthgate/promise#codex-c
 - `ci-optimiser` - Measure GitHub Actions time with a run ledger (commit, PR, wall, queue, job and step times), find the biggest cost and the commit where a job changed speed, scan workflows for slow patterns, and make CI faster one measured change at a time. Never drops required checks, tests or security scans. Node 22.18+, no packages. See [`ci-optimiser/README.md`](ci-optimiser/README.md).
 - `5-whys` - Trace a problem to a root cause with Five Whys: an evidenced cause chain, a removal test that separates a root cause from a contributing factor, and countermeasures aimed at recurrence. English only. A short technique, not a full safety investigation. Adapted from [awesome-skills/5-whys-skill](https://github.com/awesome-skills/5-whys-skill). See [`5-whys/README.md`](5-whys/README.md).
 - `flowcode` - Run a task as a staged multi-agent workflow: look, build, review. A thin router: on Claude Code it is one instruction (a dynamic workflow, haiku to look, sonnet to build, opus as the reviewer); on Codex, Cursor and other hosts it reads fuller step-by-step instructions. See [`flowcode/README.md`](flowcode/README.md).
+- `subtract` - Make a code base smaller and simpler with the same behaviour. A scanner finds duplicate windows, large files, repeated names and forwarding wrappers. The skill reads the git history before each deletion, pins behaviour, cuts in a set order, and keeps a cut only if reading gets easier. Not a root-cause skill: for a fault, use `5-whys`. Ideas adapted from [pstack](https://github.com/cursor/plugins/tree/main/pstack) by Lauren Tan (MIT; see `subtract/NOTICE.md`). See [`subtract/README.md`](subtract/README.md).
+- `test-diet` - Trim a test suite without losing protection. An audit finds tests with no assertion, skipped tests, sleeps, mock-heavy tests, same-shape tests and repeated helpers. The skill judges each weak test with two edits (break the behaviour, change the internals) and asks for an account of every deletion. For CI time, use `ci-optimiser`. Adapted from [pstack](https://github.com/cursor/plugins/tree/main/pstack) by Lauren Tan (MIT; see `test-diet/NOTICE.md`). See [`test-diet/README.md`](test-diet/README.md).
 
 For why the same disk growth returns, start at [`STORAGE_OPTIMIZATION.md`](STORAGE_OPTIMIZATION.md). Each installed skill carries its own prevention note.
 
@@ -56,4 +60,4 @@ Each plugin owns one canonical skill folder under `skills/<skill-name>/`. Standa
 
 ## License
 
-MIT — see [LICENSE](./LICENSE). `supergoal` carries an additional notice in `supergoal/NOTICE.md`.
+MIT — see [LICENSE](./LICENSE). `supergoal` carries an additional notice in `supergoal/NOTICE.md`. `subtract`, `test-diet` and `5-whys` carry notices for the MIT work they adapt.

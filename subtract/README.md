@@ -1,0 +1,67 @@
+# subtract
+
+Make a code base smaller and simpler without changing what it does.
+
+The skill does five things. It measures slop with a scanner. It reads the git
+history before each deletion. It pins current behaviour. It cuts dead,
+duplicated and forwarding code. It keeps a cut only if the code is easier to
+read afterwards.
+
+```text
+/subtract src/server
+```
+
+## Which skill do I use?
+
+| You want to | Use |
+|---|---|
+| Remove code slop, with the same behaviour | `subtract` |
+| Trim bloated or weak tests | `test-diet` |
+| Find the root cause of a fault | `5-whys` |
+| A quick tidy of the diff you just wrote | The built-in `simplify` skill |
+| Make CI faster | `ci-optimiser` |
+
+`subtract` asks why a design is the way it is, by reading history. It does not
+trace the cause of a failure. For that, use `5-whys`.
+
+## The scanner
+
+```bash
+python3 subtract/skills/subtract/scripts/slop_scan.py --root /path/to/repo [paths]
+python3 subtract/skills/subtract/scripts/slop_scan.py --root . --json
+```
+
+It needs Python 3.9 or later. It reads files and changes none. It exits with
+2 when the root or a path does not exist, or when nothing matches. It reports:
+
+- duplicate windows: runs of 8 meaningful lines that appear more than once
+  (`--window` changes the length). Test files are left out. Pass
+  `--include-tests` to count them;
+- production files over 600 lines (`--max-lines`);
+- one function name defined in several files;
+- functions that only forward to another function with the same arguments.
+
+Each row is a place to look. Read the code before you cut.
+
+Tests for the scanner: `python3 -m unittest discover -s subtract/skills/subtract/tests`.
+
+## Install
+
+### Claude Code
+
+```bash
+claude plugin marketplace add osouthgate/content-skills
+claude plugin install subtract@content-skills
+```
+
+### Cursor / Codex / other hosts
+
+```bash
+ln -s /path/to/content-skills/subtract/skills/subtract \
+  ~/.cursor/skills/subtract
+```
+
+## Licence
+
+MIT. The principles are adapted from pstack by Lauren Tan (MIT). See
+[NOTICE.md](NOTICE.md).
