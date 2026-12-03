@@ -5,8 +5,8 @@
     "url": "https://github.com/osouthgate"
   },
   "metadata": {
-    "description": "Content and workflow plugins for Claude Code: transcripts, autonomous planning, session handoff, worktree clean-up, disk/Docker clean-up, CI optimisation, Five Whys, code subtraction, test trimming, vacuous-pass checks exact quality terms and a self-check.",
-    "version": "0.9.0"
+    "description": "Content and workflow plugins for Claude Code: transcripts, autonomous planning, session handoff, worktree clean-up, disk/Docker clean-up, CI optimisation, Five Whys, code subtraction, test trimming, code optimisation (speed, caching, OWASP), vacuous-pass checks, exact quality terms and a self-check.",
+    "version": "0.10.0"
   },
   "plugins": [
     {
@@ -83,6 +83,11 @@
       "name": "check-my-work",
       "source": "./check-my-work",
       "description": "Check your own work before you say done: goal, real result, proof that can fail, scope and open points. Works for code, writing, research and operations."
+    },
+    {
+      "name": "code-optimiser",
+      "source": "./code-optimiser",
+      "description": "Make code faster, correctly cached and safer, by measurement: a scanner finds N+1 queries, unbounded caches and OWASP Top 10:2025 signals; each finding is ranked, proved, fixed one at a time and measured again."
     }
   ]
 }
