@@ -1,0 +1,13 @@
+{
+  "name": "ratchet-loop",
+  "description": "Improve one target against one number, with no person in the loop: one hypothesis per round, keep a commit only if the metric gets strictly better, reset it if not. A locked grader, held-out cases and stop rules guard against cheating and overfitting.",
+  "version": "0.1.0",
+  "author": {
+    "name": "Oliver Southgate",
+    "url": "https://github.com/osouthgate"
+  },
+  "homepage": "https://github.com/osouthgate/content-skills",
+  "repository": "https://github.com/osouthgate/content-skills",
+  "license": "MIT",
+  "keywords": ["optimisation", "eval", "metric", "hill-climbing", "autoresearch", "git", "claude", "codex", "cursor"]
+}

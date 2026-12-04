@@ -1,0 +1,4 @@
+interface:
+  display_name: "Ratchet loop"
+  short_description: "Improve one target against one scalar metric; keep only strict gains"
+  default_prompt: "Use $ratchet-loop to improve this target against this eval command, one hypothesis per round, and keep a change only if the metric gets strictly better."
