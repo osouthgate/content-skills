@@ -5,8 +5,8 @@
     "url": "https://github.com/osouthgate"
   },
   "metadata": {
-    "description": "Content and workflow plugins for Claude Code: transcripts, autonomous planning, session handoff, worktree clean-up, disk/Docker clean-up, CI optimisation, Five Whys, code subtraction, test trimming, code optimisation (speed, caching, OWASP), vacuous-pass checks, exact quality terms and a self-check.",
-    "version": "0.10.0"
+    "description": "Content and workflow plugins for Claude Code: transcripts, autonomous planning, session handoff, worktree clean-up, disk/Docker clean-up, CI optimisation, Five Whys, code subtraction, test trimming, code optimisation (speed, caching, OWASP), vacuous-pass checks, exact quality terms, a self-check and a metric ratchet loop.",
+    "version": "0.11.0"
   },
   "plugins": [
     {
@@ -88,6 +88,11 @@
       "name": "code-optimiser",
       "source": "./code-optimiser",
       "description": "Make code faster, correctly cached and safer, by measurement: a scanner finds N+1 queries, unbounded caches and OWASP Top 10:2025 signals; each finding is ranked, proved, fixed one at a time and measured again."
+    },
+    {
+      "name": "ratchet-loop",
+      "source": "./ratchet-loop",
+      "description": "Improve one target against one number, with no person in the loop: one hypothesis per round, keep a commit only if the metric gets strictly better, reset it if not. A locked grader, held-out cases and stop rules guard against cheating and overfitting."
     }
   ]
 }

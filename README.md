@@ -30,6 +30,7 @@ claude plugin install can-it-fail@content-skills
 claude plugin install exact-term@content-skills
 claude plugin install check-my-work@content-skills
 claude plugin install code-optimiser@content-skills
+claude plugin install ratchet-loop@content-skills
 ```
 
 **Promise** has moved to its own repository, [osouthgate/promise](https://github.com/osouthgate/promise). It is no longer in this marketplace. Install it from there:
@@ -61,6 +62,7 @@ Codex and Cursor: see [its README](https://github.com/osouthgate/promise#codex-c
 - `exact-term` - Turn a vague quality word ("snappy", "safe to retry", "never hangs") into one exact, named term and a check that can fail. A short table of seven terms with exact meanings, from idempotent and liveness to linearizability and perceived latency. See [`exact-term/README.md`](exact-term/README.md).
 - `check-my-work` - Check your own work before you say done. Five questions, one line of evidence each: goal, real result, proof that can fail, scope and open points. Works for code, writing, research and operations. Points to `exact-term`, `can-it-fail` and `5-whys` when an answer is no. Includes a line for your global agent instructions. See [`check-my-work/README.md`](check-my-work/README.md).
 - `code-optimiser` - Make code faster, correctly cached and safer, by measurement. A scanner finds database calls in loops, unbounded caches, caches with no user in the key, and OWASP Top 10:2025 signals. The skill takes a baseline, confirms each finding by reading the code, fixes one at a time with a test or a number, and measures again. For CI time use `ci-optimiser`; for less code use `subtract`; for tests use `test-diet`. Original skill, first outline credited to [claude-code-ultimate-guide](https://github.com/FlorianBruniaux/claude-code-ultimate-guide) (CC BY-SA 4.0, nothing copied; see `code-optimiser/NOTICE.md`). See [`code-optimiser/README.md`](code-optimiser/README.md).
+- `ratchet-loop` - Improve one target against one number, with no person in the loop. Each round makes one hypothesis and one commit, runs a fixed eval, and keeps the commit only if the metric gets strictly better; if not, git resets it. A locked grader (SHA-256 hash), held-out cases, a tab-separated results log and stop rules (round cap, 8 discards in a row, hash mismatch). Reports overfitting plainly. With no metric yet, use `exact-term` and `can-it-fail` first; for finding what to change by hand, use `code-optimiser`. Idea from [karpathy/autoresearch](https://github.com/karpathy/autoresearch) (MIT; see `ratchet-loop/NOTICE.md`). See [`ratchet-loop/README.md`](ratchet-loop/README.md).
 
 For why the same disk growth returns, start at [`STORAGE_OPTIMIZATION.md`](STORAGE_OPTIMIZATION.md). Each installed skill carries its own prevention note.
 
@@ -68,4 +70,4 @@ Each plugin owns one canonical skill folder under `skills/<skill-name>/`. Standa
 
 ## License
 
-MIT — see [LICENSE](./LICENSE). `supergoal` carries an additional notice in `supergoal/NOTICE.md`. `flowcode`, `subtract`, `test-diet` and `5-whys` carry notices for the MIT work they adapt. `code-optimiser` carries a notice for the CC BY-SA 4.0 work that inspired it (nothing copied).
+MIT — see [LICENSE](./LICENSE). `supergoal` carries an additional notice in `supergoal/NOTICE.md`. `flowcode`, `subtract`, `test-diet` and `5-whys` carry notices for the MIT work they adapt. `code-optimiser` carries a notice for the CC BY-SA 4.0 work that inspired it (nothing copied). `ratchet-loop` carries a notice for the MIT idea it builds on (nothing copied).
