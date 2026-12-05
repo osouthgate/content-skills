@@ -31,7 +31,7 @@ them. Do not fix them unasked.
 | W5 | Vague or unverifiable | "Fast", "robust", "soon", "should work". No number, no check. |
 | W6 | History in the body | "In v1 we...", "this used to...", a changelog told as prose. The record is in git. |
 | W7 | Padding | Preamble, restated summaries, the same point three times, filler between steps |
-| W8 | Too big | A doc over 6,000 words, a section over 1,500 words, or a block over 220 words (the scanner's limits). A section that belongs in its own doc, or nowhere. |
+| W8 | Too big | A doc over 6,000 words or a block over 220 words (the scanner's limits). A section that belongs in its own doc, or nowhere. |
 | W9 | Dead pointer | A link, path, section number or command that does not resolve |
 | W10 | No owner or status | You cannot tell if it is current, a draft or dead |
 | W11 | Planned and built mixed | The doc says a thing exists, when it is only planned (or the reverse) |
@@ -59,8 +59,7 @@ that must work alone, a template). Say why in the report.
 
 ## Cut order
 
-Do the classes in order. Each PR uses one class. Stop when the targets in the
-plan are met.
+Do the classes in order. Each PR uses one class. Stop when the plan's goal is met.
 
 1. Dead pointers and dead markers (W9, finished to-dos). An empty section is
    dead only if it holds no code, no table and no template slot.

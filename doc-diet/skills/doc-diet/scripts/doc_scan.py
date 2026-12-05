@@ -40,7 +40,7 @@ PATH_EXT = r"(?:md|markdown|ts|tsx|js|jsx|mjs|cjs|json|py|sh|yml|yaml|toml|featu
 BACKTICK_PATH = re.compile(r"`((?:\.{1,2}/)?(?:[\w.@-]+/)+[\w.@-]+\.%s)(?::\d+(?:-\d+)?)?`" % PATH_EXT)
 # `](target)` catches a link, an image, and both parts of a linked badge.
 LINK = re.compile(r"\]\(\s*(<[^>]+>|(?:[^()\s]|\([^()\s]*\))+)(?:\s+\"[^\"]*\")?\s*\)")
-REF_DEF = re.compile(r"^ {0,3}\[[^\]]+\]:\s*<?([^\s>]+)>?(?:\s+.*)?$")
+REF_DEF = re.compile(r"^ {0,3}\[(?!\^)[^\]]+\]:\s*<?([^\s>]+)>?(?:\s+.*)?$")
 HEADING = re.compile(r"^(#{1,6})\s+(.*?)\s*#*\s*$")
 FENCE = re.compile(r"^\s*(`{3,}|~{3,})(.*)$")
 CODE_SPAN = re.compile(r"`+[^`\n]*`+")
@@ -50,6 +50,8 @@ MARKER_ANY = re.compile(r"\b(to be written|not written yet|coming soon|placehold
 PAREN_LINE = re.compile(r"^\s*[*_]*\(([^)]*)\)[*_]*\s*$")
 LIST_ITEM = re.compile(r"^\s*(?:[-*+]|\d+[.)])\s")
 DEFAULT_PROTECT_MARKER = r"^(human\b|author:|.*\bprotected\b)"
+DEFAULT_AGENT_NOTES = r"^\s*agent notes?\b"
+HTML_COMMENT = re.compile(r"<!--.*?-->")
 SHINGLE = 8
 COMMON_DOCS = 8  # a shingle found in more docs than this is boilerplate, not a pair signal
 
@@ -130,7 +132,7 @@ def front_matter_end(lines):
     return 0
 
 
-def parse_doc(rel, text, protect_files, marker_rx):
+def parse_doc(rel, text, protect_files, marker_rx, notes_rx=None):
     """Split a doc into headings, paragraphs and links. Mark protected lines."""
     lines = text.splitlines()
     start = front_matter_end(lines)
@@ -146,7 +148,7 @@ def parse_doc(rel, text, protect_files, marker_rx):
     para, para_start, para_prot, para_list = [], 0, False, True
     prot_words = 0
     last_heading = None
-    prev_blank, in_list, in_icode = True, False, False
+    prev_blank, in_list, in_icode, in_comment = True, False, False, False
     h1 = 0
 
     def is_prot():
@@ -177,7 +179,7 @@ def parse_doc(rel, text, protect_files, marker_rx):
         nonlocal prot_words
         if is_prot():
             prot_words += words_of(raw)
-            if block is not None:
+            if block is not None and block["open"]:
                 block["lines"].append(raw)
 
     for n in range(start, len(lines)):
@@ -215,13 +217,13 @@ def parse_doc(rel, text, protect_files, marker_rx):
             headings.append({"level": level, "title": title, "line": i, "slug": base})
             last_heading = {"level": level, "title": title, "line": i, "body": 0, "prot": is_prot()}
             expect_marker = True
-            if block is not None:
+            if block is not None and block["open"]:
                 block["lines"].append(raw)
             prev_blank, in_list, in_icode = False, False, False
             continue
         if not raw.strip():
             flush(i - 1)
-            if block is not None:
+            if block is not None and block["open"]:
                 block["lines"].append(raw)
             prev_blank = True
             continue
@@ -237,12 +239,14 @@ def parse_doc(rel, text, protect_files, marker_rx):
         if expect_marker:
             expect_marker = False
             pm = PAREN_LINE.match(raw)
-            if pm and marker_rx.search(pm.group(1).strip()):
+            if pm and marker_rx.search(pm.group(1).strip()) and prot_level is None:
                 prot_level = last_heading["level"]
-                block = {"line": i, "lines": []}
+                block = {"line": i, "lines": [], "open": True}
         if not indented:
             in_list = bool(LIST_ITEM.match(raw))
-        if is_prot() and block is not None:
+        if block is not None and block["open"] and notes_rx is not None and notes_rx.search(raw):
+            block["open"] = False  # agent notes sit inside the section but are not the owner's text
+        if is_prot() and block is not None and block["open"]:
             block["lines"].append(raw)
         if last_heading is not None and not re.match(r"^\s*<!--.*-->\s*$", raw) and not PAREN_LINE.match(raw):
             last_heading["body"] += 1
@@ -253,7 +257,16 @@ def parse_doc(rel, text, protect_files, marker_rx):
             para_list = False
         if is_prot():
             prot_words += words_of(raw)
-        plain = CODE_SPAN.sub("", raw)
+        plain = HTML_COMMENT.sub("", CODE_SPAN.sub("", raw))
+        if in_comment:
+            if "-->" in plain:
+                plain = plain.split("-->", 1)[1]
+                in_comment = False
+            else:
+                plain = ""
+        if "<!--" in plain:
+            plain = plain.split("<!--", 1)[0]
+            in_comment = True
         for lm in LINK.finditer(plain):
             links.append({"line": i, "target": lm.group(1)})
         rd = REF_DEF.match(raw)
@@ -270,6 +283,8 @@ def parse_doc(rel, text, protect_files, marker_rx):
     flush(len(lines))
     close_heading(None)
     close_block()
+    if whole:  # one block for a whole protected doc, so a change or a delete is seen
+        blocks = [{"line": 1, "words": words_of(text), "hash": hashlib.sha1(text.strip().encode("utf-8")).hexdigest()}]
     status = None
     for raw in lines[:start] + lines[start:start + 15]:
         sm = re.match(r"^\s*status\s*:\s*(.+?)\s*$", raw, re.I)
@@ -468,12 +483,13 @@ def make_batches(docs, limit, max_docs=6, solo=20000, overlaps=()):
 
 
 SETTINGS_KEYS = ("paths", "protect", "exclude", "skip_orphan", "protect_marker", "min_words", "max_words",
-                 "max_paragraph", "min_shared", "template_docs")
+                 "max_paragraph", "min_shared", "template_docs", "agent_notes")
 
 
 def scan(root, paths, min_words=20, max_words=6000, max_paragraph=220, min_shared=30, min_share=0.15,
-         protect=(), skip_orphan=(), exclude=(), protect_marker=DEFAULT_PROTECT_MARKER, template_docs=8):
+         protect=(), skip_orphan=(), exclude=(), protect_marker=DEFAULT_PROTECT_MARKER, template_docs=8, agent_notes=DEFAULT_AGENT_NOTES):
     marker_rx = re.compile(protect_marker, re.I)
+    notes_rx = re.compile(agent_notes, re.I) if agent_notes else None
     files = all_files(root)
     existing = set(files)
     scope, _ = clean_paths(root, paths)
@@ -484,7 +500,7 @@ def scan(root, paths, min_words=20, max_words=6000, max_paragraph=220, min_share
         all_paths.append(rel)
         if not scope or any(s == "" or rel == s or rel.startswith(s.rstrip("/") + "/") for s in scope):
             in_scope.add(rel)
-    all_docs = [parse_doc(rel, read(root, rel), protect, marker_rx) for rel in all_paths]
+    all_docs = [parse_doc(rel, read(root, rel), protect, marker_rx, notes_rx) for rel in all_paths]
     docs = [d for d in all_docs if d["path"] in in_scope]
     rep = find_repeated_paragraphs(docs, min_words, template_docs)
     overlaps = find_overlaps(docs, min_shared, min_share)
@@ -507,7 +523,8 @@ def scan(root, paths, min_words=20, max_words=6000, max_paragraph=220, min_share
     blocks = [{"file": d["path"], **b} for d in docs for b in d["protected_blocks"]]
     settings = {"paths": sorted(scope), "protect": sorted(protect), "exclude": sorted(exclude), "skip_orphan": sorted(skip_orphan),
                 "protect_marker": protect_marker, "min_words": min_words, "max_words": max_words,
-                "max_paragraph": max_paragraph, "min_shared": min_shared, "template_docs": template_docs}
+                "max_paragraph": max_paragraph, "min_shared": min_shared, "template_docs": template_docs,
+                "agent_notes": agent_notes}
     return {
         "root": os.path.abspath(root),
         "settings": settings,
@@ -612,8 +629,13 @@ def compare(before, after):
         out.append("| %s | %d | %d | %+d |" % (label, b, a, a - b))
         if key in WORSE_KEYS and a > b:
             worse.append(label)
-    now = {b["hash"] for b in after["protected_blocks"]}
-    lost = [b for b in before["protected_blocks"] if b["hash"] not in now]
+    now = collections.Counter(b["hash"] for b in after["protected_blocks"])
+    lost = []
+    for b in before["protected_blocks"]:
+        if now[b["hash"]] > 0:
+            now[b["hash"]] -= 1  # each copy needs its own match
+        else:
+            lost.append(b)
     if lost:
         out += ["", "PROTECTED TEXT CHANGED OR GONE. Put it back, or get the owner's yes:", ""]
         out += ["- `%s:%d` (%d words)" % (b["file"], b["line"], b["words"]) for b in lost]
@@ -629,6 +651,8 @@ def main(argv=None):
     ap.add_argument("--protect", action="append", default=[], metavar="GLOB", help="treat whole docs that match as protected (repeatable)")
     ap.add_argument("--protect-marker", default=DEFAULT_PROTECT_MARKER, metavar="REGEX",
                     help="a section is protected when the italic line in brackets under its heading matches this (default: starts with human or author:, or says protected)")
+    ap.add_argument("--agent-notes", default=DEFAULT_AGENT_NOTES, metavar="REGEX",
+                    help="inside a protected section, a line that matches this starts the agent's own notes. They are not hashed, so an agent may add one (default: a line that starts with 'Agent notes'; give an empty value to turn it off)")
     ap.add_argument("--exclude", action="append", default=[], metavar="GLOB", help="leave docs that match out of the scan (repeatable). Use it for docs that a tool reads, generated docs and vendored docs")
     ap.add_argument("--skip-orphan", action="append", default=[], metavar="GLOB", help="never report matching docs as orphans (repeatable)")
     ap.add_argument("--min-words", type=int, default=20, help="shortest paragraph that counts as a repeat (default 20)")
@@ -645,18 +669,19 @@ def main(argv=None):
     if not os.path.isdir(args.root):
         sys.stderr.write("doc_scan: root is not a folder: %s\n" % args.root)
         return 2
-    try:
-        re.compile(args.protect_marker)
-    except re.error as err:
-        sys.stderr.write("doc_scan: --protect-marker is not a valid pattern: %s\n" % err)
-        return 2
+    for flag, pattern in (("--protect-marker", args.protect_marker), ("--agent-notes", args.agent_notes)):
+        try:
+            re.compile(pattern)
+        except re.error as err:
+            sys.stderr.write("doc_scan: %s is not a valid pattern: %s\n" % (flag, err))
+            return 2
     _, missing = clean_paths(args.root, args.paths)
     if missing:
         sys.stderr.write("doc_scan: path not found under the root: %s\n" % ", ".join(missing))
         return 2
     res = scan(args.root, args.paths, args.min_words, args.max_words, args.max_paragraph, args.min_shared, 0.15,
-               args.protect, args.skip_orphan, args.exclude, args.protect_marker, args.template_docs)
-    if res["totals"]["docs"] == 0:
+               args.protect, args.skip_orphan, args.exclude, args.protect_marker, args.template_docs, args.agent_notes)
+    if res["totals"]["docs"] == 0 and not args.compare:
         sys.stderr.write("doc_scan: no Markdown docs matched. Check --root and the paths.\n")
         return 2
     if args.compare:

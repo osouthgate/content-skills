@@ -21,7 +21,8 @@ folder. Below, `SKILL` means that folder.
    With no name, use every Markdown doc in the repo. Run `git status`. If it
    shows uncommitted work, stop and ask the user to commit or set it aside.
    Work on a branch. Never cut on the default branch. Make a scratch folder
-   outside the repo (`mktemp -d`). Write its full path in every command below.
+   outside the repo (`mktemp -d`). Below, `<scratch>` stands for its full path.
+   Write the real path in every command.
    Shell variables do not last from one command to the next. Findings, maps
    and baselines go in the scratch folder, never in the repo.
 2. **Find the text you must not change.** Read the repo's own rules
@@ -47,7 +48,7 @@ folder. Below, `SKILL` means that folder.
    every later run, or `--compare` refuses. Save the JSON as the baseline.
 
    ```bash
-   python3 SKILL/scripts/doc_scan.py --root . [paths] [flags] --json > /scratch/doc-before.json
+   python3 SKILL/scripts/doc_scan.py --root . [paths] [flags] --json > <scratch>/doc-before.json
    python3 SKILL/scripts/doc_scan.py --root . [paths] [flags]
    ```
 
@@ -110,8 +111,10 @@ folder. Below, `SKILL` means that folder.
    - When a heading or file is renamed or removed, fix every inbound link and
      every section number that other docs cite, in the same change.
    - Never edit protected text. If a protected block is weak, wrong or
-     repeated, leave it. Use the repo's own way to add a note (an appended
-     agent note, a comment, a question) and say so in the PR.
+     repeated, leave it. Use the repo's own way to add a note and say so in the
+     PR. A note under a line that matches the scanner's `--agent-notes` pattern
+     (by default `Agent notes`) is not hashed, so it does not trip the check. A
+     note in any other place inside a protected block needs the owner's yes.
    - Weaknesses W1, W2, W5, W10 and W12 need a rewrite or a decision. Report
      them. Do not fix them unasked.
    - One cut, one check. After each cut, run the repo's doc checks. If a check
@@ -124,12 +127,13 @@ folder. Below, `SKILL` means that folder.
 11. **Measure again.** Before each PR, run the scanner with the same flags:
 
     ```bash
-    python3 SKILL/scripts/doc_scan.py --root . [paths] [flags] --compare /scratch/doc-before.json --fail-on-worse
+    python3 SKILL/scripts/doc_scan.py --root . [paths] [flags] --compare <scratch>/doc-before.json --fail-on-worse
     ```
 
     Exit code 3 means a protected block changed or went: stop and put it back.
     Exit code 4 means a measure got worse: fix it or explain it in the PR.
-    Exit code 2 means the settings differ from the baseline. Put the table in
+    Exit code 2 means the settings differ from the baseline, or the scan could
+    not run. Put the table in
     the PR. Run the repo's own doc checks and the public-safety check on the
     diff, the commit message and the PR body.
 

@@ -362,5 +362,64 @@ class DocScanTest(unittest.TestCase):
             self.assertEqual(ds.main(["--root", self.root, "--protect-marker", "("]), 2)
 
 
+    # --- second review ------------------------------------------------------
+
+    def test_whole_protected_doc_has_a_hash_so_edit_and_delete_are_seen(self):
+        write(self.root, "w.md", "# W\n\nowner text\n")
+        before = self.scan(protect=["w.md"])
+        self.assertEqual(before["totals"]["protected_blocks"], 1)
+        (Path(self.root) / "w.md").write_text("# W\n\nowner text edited\n")
+        self.assertEqual(len(ds.compare(before, self.scan(protect=["w.md"]))[1]), 1)
+        (Path(self.root) / "w.md").unlink()
+        write(self.root, "x.md", "# X\n\ntext\n")
+        self.assertEqual(len(ds.compare(before, self.scan(protect=["w.md"]))[1]), 1)
+
+    def test_deleting_one_of_two_identical_protected_blocks_is_seen(self):
+        for name in ("a.md", "b.md"):
+            write(self.root, name, "# T\n\n## Z\n*(human)*\n\nsame owner words\n")
+        before = self.scan()
+        (Path(self.root) / "b.md").unlink()
+        self.assertEqual(len(ds.compare(before, self.scan())[1]), 1)
+
+    def test_a_marker_inside_a_protected_section_does_not_drop_the_outer_block(self):
+        write(self.root, "a.md", "# A\n\n## Z\n*(human)*\n\nouter words\n\n### Sub\n*(human)*\n\ninner words\n\n### Sub2\n\nmore inner\n")
+        before = self.scan()
+        self.assertEqual(before["totals"]["protected_blocks"], 1)
+        (Path(self.root) / "a.md").write_text((Path(self.root) / "a.md").read_text().replace("more inner", "edited"))
+        self.assertEqual(len(ds.compare(before, self.scan())[1]), 1)
+
+    def test_an_appended_agent_note_does_not_change_the_hash(self):
+        base = "# A\n\n## Z\n*(human)*\n\nowner words\n\nAgent notes (appended, numbered):\n1. first note\n"
+        write(self.root, "a.md", base)
+        before = self.scan()
+        write(self.root, "a.md", base + "2. second note\n")
+        after = self.scan()
+        self.assertEqual(ds.compare(before, after)[1], [])
+        write(self.root, "a.md", base.replace("owner words", "owner words changed"))
+        self.assertEqual(len(ds.compare(before, self.scan())[1]), 1)
+
+    def test_agent_notes_can_be_switched_off(self):
+        write(self.root, "a.md", "# A\n\n## Z\n*(human)*\n\nowner words\n\nAgent notes:\n1. note\n")
+        before = self.scan(agent_notes="")
+        write(self.root, "a.md", "# A\n\n## Z\n*(human)*\n\nowner words\n\nAgent notes:\n1. note\n2. more\n")
+        self.assertEqual(len(ds.compare(before, self.scan(agent_notes=""))[1]), 1)
+
+    def test_footnotes_and_links_in_html_comments_are_not_links(self):
+        write(self.root, "a.md", "# A\n\nText[^1] and <!-- [x](gone.md) --> more.\n\n<!--\n[y](gone2.md)\n-->\n\n[^1]: footnote text\n")
+        self.assertEqual(self.scan()["totals"]["broken_links"], 0)
+
+    def test_compare_still_runs_when_every_doc_is_gone(self):
+        write(self.root, "a.md", "# A\n\n## Z\n*(human)*\n\nowner words\n")
+        base = Path(self.root).parent / ("base3-%d.json" % id(self))
+        self.addCleanup(lambda: base.exists() and base.unlink())
+        out = io.StringIO()
+        with contextlib.redirect_stdout(out):
+            ds.main(["--root", self.root, "--json"])
+        base.write_text(out.getvalue())
+        (Path(self.root) / "a.md").unlink()
+        with contextlib.redirect_stdout(io.StringIO()):
+            self.assertEqual(ds.main(["--root", self.root, "--compare", str(base)]), 3)
+
+
 if __name__ == "__main__":
     unittest.main()

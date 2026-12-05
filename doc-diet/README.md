@@ -53,7 +53,9 @@ when the root or a path does not exist, or when no doc matches. It reports:
 Text is protected when the italic line in brackets under a heading starts
 with `human` or `author:`, or says `protected`. The section ends at the next
 heading of the same or a higher level. Pass `--protect-marker REGEX` for the
-repo's own marker, and `--protect GLOB` to protect whole docs. Pass
+repo's own marker, and `--agent-notes REGEX` for the line that starts the
+agent's own notes inside a protected section (not hashed, so an agent may add
+one), and `--protect GLOB` to protect whole docs. Pass
 `--exclude GLOB` for generated, vendored or tool-read docs. Text that appears
 in more than 8 docs (`--template-docs`) is listed as template text, not as a
 cut. The scanner counts protected text but never offers it as a cut.
