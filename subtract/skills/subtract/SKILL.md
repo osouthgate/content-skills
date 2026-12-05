@@ -34,6 +34,7 @@ folder. Below, `SKILL` means that folder.
    because test-diet owns tests. It exits with 2 when the root or a path does
    not exist, or when nothing matches. Each row is a place to look, not a
    verdict. Add `--json` to read the rows with a script.
+   For "look at every function", also run the function walk (next section).
 3. **Read the history before you delete.** For each candidate, find out why it
    exists. Use `git log -S'<name>' --oneline -- <file>`, `git blame -w -L`,
    and the text of the pull request or issue that added it. Cite what the
@@ -76,6 +77,67 @@ folder. Below, `SKILL` means that folder.
    changed area. Where does X come from? What can change X? If a new reader
    cannot answer both in about 30 seconds, cut layers or cut state. If the
    change did not lower the load anywhere, revert it.
+
+## Function walk (every function, one at a time)
+
+Use this when the user wants each function checked: is it needed, is it
+copied, can several be merged. The slop scanner finds text. The walk finds
+functions and counts who uses each one.
+
+```bash
+python3 SKILL/scripts/fn_walk.py --root . src --batches /tmp/walk
+```
+
+It lists the functions in TypeScript, JavaScript and Python production files
+and flags five things. It changes no file. `unreferenced` means the name
+appears nowhere else in any tracked text file (code, tests, docs, config or
+strings). `docs-only` means only Markdown names it. `test-only` means only
+tests use it. `export-unused-outside` means it is exported and used only in
+its own file. `method-unreferenced` is the same as `unreferenced` for a class
+method. A copy group lists functions with the same body (the name does not
+count), the same shape, or a near copy. `--batches DIR` needs an empty or new
+folder. It writes one Markdown table per folder, with every function, its
+size and its uses, so a reviewer can walk the folder in order. The report cuts
+each list at `--top`; use the batches or `--json` for the full set.
+
+The walk is a map, not a proof. It does not list every shape of function:
+anonymous callbacks, `export default () => {}`, a function passed straight to
+a wrapper (`const x = wrap(() => {})`) are not rows of their own. A decorated
+or dunder Python function is a row but is never flagged. It says on stderr how many source files in other languages
+it left out, and which functions it could not read.
+
+Walk like this. Steps 1, 4 and 7 of the main list still hold: clean branch,
+pin the behaviour first, one cut and one commit at a time.
+
+1. **Triage by area.** Read the area table. Start with the areas that have the
+   most flags and the most function lines.
+2. **Read each batch against the code.** For every function ask three
+   questions. Is it needed (who calls it, and is the call live)? Is it copied
+   (does a function elsewhere do the same job)? Could it merge with others
+   (same shape, one parameter apart, a family of lookups)? Write one line per
+   function you doubt. Do not write a line for a function you checked and
+   kept.
+3. **Prove each doubt.** A flag is a claim. Search the name as a string. Read
+   the git history (step 3 above). A function that a plan, a doc or a
+   capability row says is "planned" is kept, with a note. A list that a person
+   already settled stays settled: do not reopen it.
+4. **Merge, do not only delete.** For a copy group, keep the copy with the
+   better name and tests, move every caller to it, delete the rest. Add a
+   shared helper only when it deletes at least as many lines as it adds.
+5. **Check what is public and what is generated first.** A folder that a tool generates, or
+   a vendored component library, will show copy groups on purpose. Leave them
+   and say so under "Kept on purpose". If the code is a library, its exports
+   are its public API: a barrel file's `export *` will look unused. Stop and
+   ask before you cut those.
+6. **Report per area:** functions walked, doubts raised, cuts made (with line
+   counts before and after), doubts kept and why.
+
+Limits. TypeScript and JavaScript are read with a small masker, not a full
+parser, so a very odd file can be mis-read; a function whose end it cannot
+find is named on stderr, not dropped. A name that a framework calls by
+convention (a route handler, a lifecycle method) may show as unreferenced:
+check by reading. A name built from a computed string is missed. Treat every
+flag as a place to look.
 
 ## Rules
 
