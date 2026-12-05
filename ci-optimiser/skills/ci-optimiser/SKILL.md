@@ -33,6 +33,10 @@ folder. Below, `SKILL` means that folder. Never assume a fixed install path.
   downloads, long serial jobs, a commit that runs on both `push` and
   `pull_request`, `continue-on-error: true`, `max-parallel: 1`, fixed sleeps,
   cache keys that never hit). Hints are places to look, not verdicts.
+- `scripts/selection-replay.ts` estimates how much of the suite recent merged
+  PRs would run. Pass `--tests 'test/**/*.test.ts' --repo owner/name --prs 90`,
+  or use `--prs-file prs.json` offline. Add `--times file.tsv` for time shares
+  or `--json` for each PR's selected tests and full-run reasons.
 - `scripts/optimise.ts`: one brief with the ledger report, the workflow hints
   and an optional per-test-file report.
 - `references/techniques.md`: the playbook. Techniques that cut CI time, how to
@@ -186,7 +190,9 @@ edit the scripts for them.
   that contradicts the recorded intent is a policy change for the owner.
 - **Scoping work to "what changed" is the riskiest change here.** Never ship
   it as a quick win. State its risk and guardrail in the PR (a forced full run
-  on risky paths, the full suite before merge), and roll it out in shadow first.
+  on risky paths, the full suite before merge). Replay selection first, then
+  run a shadow job that compares the selected tests with the full run's
+  failures. Check for missed failures before letting CI skip any tests.
 - **One change, one measurement.** Two changes merged together cannot be credited apart.
 - **Mind the era.** If a workflow changed during the window, measure only the
   runs since the change. Numbers from before it describe a config that is gone;

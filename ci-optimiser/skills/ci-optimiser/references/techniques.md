@@ -231,6 +231,16 @@ their checks run again.
   shadow the selection for weeks and switch only when it would have missed
   nothing.
 
+  Run `node SKILL/scripts/selection-replay.ts --repo owner/name --prs 90
+  --tests 'test/**/*.test.ts'` against the current checkout. It traces literal
+  relative imports. A test always runs if it reads files by path itself or
+  reaches a helper that does so in a dedicated test folder (set with
+  `--test-dirs`). Compare the median with and
+  without forced full runs, then look at the files most tests reach. On one
+  app repo (90 merged PRs, 313 test files), the median code PR would still
+  run 75% of test files. A contract module and the store types were each
+  imported by 215 to 240 tests. Cut that fan-in first or selection saves little.
+
 ## 13. Faster drop-in tools
 
 - **Find:** lint and type-check steps by total runner time.
