@@ -17,6 +17,7 @@ to account for every deleted test.
 |---|---|
 | Trim bloated or weak tests | `test-diet` |
 | Remove code slop, with the same behaviour | `subtract` |
+| Clean up docs: weak, stale, repeated | `doc-diet` |
 | Fix a failing test | Fix the test or the code. For the root cause, use `5-whys` |
 | Make CI faster | `ci-optimiser` |
 
