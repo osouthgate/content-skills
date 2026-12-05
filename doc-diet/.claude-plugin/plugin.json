@@ -1,0 +1,13 @@
+{
+  "name": "doc-diet",
+  "description": "Walk a repo's docs one by one and make them smaller and clearer: find weak, stale, overlapping and duplicated docs, decide one home for each fact, and cut in small steps with before and after numbers.",
+  "version": "0.1.0",
+  "author": {
+    "name": "Oliver Southgate",
+    "url": "https://github.com/osouthgate"
+  },
+  "homepage": "https://github.com/osouthgate/content-skills",
+  "repository": "https://github.com/osouthgate/content-skills",
+  "license": "MIT",
+  "keywords": ["documentation", "docs", "markdown", "duplication", "clean-up", "claude", "codex", "cursor"]
+}

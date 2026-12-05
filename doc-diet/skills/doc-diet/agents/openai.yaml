@@ -1,0 +1,4 @@
+interface:
+  display_name: "Doc diet"
+  short_description: "Walk the docs, find weak and duplicated ones, and clean them up in small steps"
+  default_prompt: "Use $doc-diet to walk the docs in this repo. Measure first, review each doc, give each fact one home, protect text that a person owns, and cut in small steps with before and after numbers."

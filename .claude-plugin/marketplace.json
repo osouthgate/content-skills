@@ -5,8 +5,8 @@
     "url": "https://github.com/osouthgate"
   },
   "metadata": {
-    "description": "Content and workflow plugins for Claude Code: transcripts, autonomous planning, session handoff, worktree clean-up, disk/Docker clean-up, CI optimisation, Five Whys, code subtraction, test trimming, code optimisation (speed, caching, OWASP), vacuous-pass checks, exact quality terms, a self-check and a metric ratchet loop.",
-    "version": "0.11.0"
+    "description": "Content and workflow plugins for Claude Code: transcripts, autonomous planning, session handoff, worktree clean-up, disk/Docker clean-up, CI optimisation, Five Whys, code subtraction, test trimming, doc clean-up, code optimisation (speed, caching, OWASP), vacuous-pass checks, exact quality terms, a self-check and a metric ratchet loop.",
+    "version": "0.12.0"
   },
   "plugins": [
     {
@@ -93,6 +93,11 @@
       "name": "ratchet-loop",
       "source": "./ratchet-loop",
       "description": "Improve one target against one number, with no person in the loop: one hypothesis per round, keep a commit only if the metric gets strictly better, reset it if not. A locked grader, held-out cases and stop rules guard against cheating and overfitting."
+    },
+    {
+      "name": "doc-diet",
+      "source": "./doc-diet",
+      "description": "Walk a repo's docs one by one and clean them up: find weak, stale, overlapping and duplicated docs, give each fact one home, protect text a person owns, and cut in small steps with before and after numbers."
     }
   ]
 }
