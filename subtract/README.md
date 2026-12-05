@@ -18,6 +18,7 @@ read afterwards.
 | Remove code slop, with the same behaviour | `subtract` |
 | Trim bloated or weak tests | `test-diet` |
 | Find the root cause of a fault | `5-whys` |
+| Clean up docs: weak, stale, repeated | `doc-diet` |
 | A quick tidy of the diff you just wrote | The built-in `simplify` skill |
 | Make CI faster | `ci-optimiser` |
 

@@ -19,6 +19,9 @@ Give each doc one role. A doc with two roles is a split candidate.
 
 Use the code in the finding, so the PR can say which kind it fixed.
 
+W1, W2, W5, W10 and W12 need a rewrite or a decision from a person. Report
+them. Do not fix them unasked.
+
 | Code | Weakness | What to look for |
 |---|---|---|
 | W1 | No clear purpose | You cannot say in one line who reads it and why |
@@ -28,7 +31,7 @@ Use the code in the finding, so the PR can say which kind it fixed.
 | W5 | Vague or unverifiable | "Fast", "robust", "soon", "should work". No number, no check. |
 | W6 | History in the body | "In v1 we...", "this used to...", a changelog told as prose. The record is in git. |
 | W7 | Padding | Preamble, restated summaries, the same point three times, filler between steps |
-| W8 | Too big | One doc or paragraph that no one reads to the end. A section that belongs in its own doc, or nowhere. |
+| W8 | Too big | A doc over 6,000 words, a section over 1,500 words, or a block over 220 words (the scanner's limits). A section that belongs in its own doc, or nowhere. |
 | W9 | Dead pointer | A link, path, section number or command that does not resolve |
 | W10 | No owner or status | You cannot tell if it is current, a draft or dead |
 | W11 | Planned and built mixed | The doc says a thing exists, when it is only planned (or the reverse) |
@@ -56,15 +59,22 @@ that must work alone, a template). Say why in the report.
 
 ## Cut order
 
-Stop at the first step that gives enough.
+Do the classes in order. Each PR uses one class. Stop when the targets in the
+plan are met.
 
-1. Dead pointers and dead markers (W9, empty sections, finished to-dos).
-2. Copies (W13): keep one, link the rest.
+1. Dead pointers and dead markers (W9, finished to-dos). An empty section is
+   dead only if it holds no code, no table and no template slot.
+2. Copies (W13): keep one, link the rest. Leave text that a template, a lint or
+   a tool needs. The scanner lists it as template text.
 3. Padding and history (W6, W7) inside one doc.
-4. Stale text (W3, W11): fix with evidence, or cut if no one needs it.
-5. Overlap (W14): merge into the home doc, or trim each to its own job.
-6. Whole docs: merge, move, split or delete. This is the last step. It needs
-   the history check and every inbound link updated.
+4. Stale text (W3, W11). Fix a fact only with evidence from the code or from
+   the owner's doc, in its own PR. If you cannot check it, mark it. Do not fix
+   it.
+5. Overlap (W14): merge into the home doc, or trim each doc to its own job.
+   This needs the owner's yes.
+6. Whole docs: merge, move, split or delete (W15). This needs the owner's yes,
+   the history check, and every inbound link updated. A split moves text. It
+   adds no new claims.
 
 ## What must survive a cut
 
@@ -81,6 +91,7 @@ Stop at the first step that gives enough.
 - The repo's own doc checks pass (link check, lint, any CI job that reads docs).
 - `grep -rn` for each removed path, title and section number finds nothing
   that still points at it.
-- A protected block has the same bytes as before: `git diff` shows no change
-  inside it.
-- No private name, secret or session link in the diff.
+- Every protected block has the same bytes as before. The scanner's `--compare`
+  exits with 3 if one changed or went.
+- No private name, secret or session link in the diff, in any commit message or
+  in the PR body. Run the repo's own check for this.
