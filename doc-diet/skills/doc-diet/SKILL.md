@@ -91,7 +91,9 @@ folder. Below, `SKILL` means that folder.
    lines in one PR. Show the plan to the owner. The plan lists each PR, its
    words saved, its risk, and which classes it uses. These need the owner's
    yes before you start them: merging, moving, splitting or deleting a whole
-   doc, and any change to a doc that holds a protected block. Ask once, with
+   doc, and any change inside a protected block. Edits to the open text of a
+   doc that also holds a protected block do not need a yes: the hash check
+   guards the block. Ask once, with
    options, a score out of 10 for each, a recommendation and the reason. Do the
    safe classes (dead pointers, copies, padding) while you wait.
 8. **Read the history before you delete.** For each doc or section you
@@ -115,6 +117,9 @@ folder. Below, `SKILL` means that folder.
      PR. A note under a line that matches the scanner's `--agent-notes` pattern
      (by default `Agent notes`) is not hashed, so it does not trip the check. A
      note in any other place inside a protected block needs the owner's yes.
+   - Make the smallest edit that applies a finding. Do not add rows, blocks or
+     claims. A clean-up PR should not raise the word count, unless a wrong fact
+     needs a longer true statement. Say why in the PR.
    - Weaknesses W1, W2, W5, W10 and W12 need a rewrite or a decision. Report
      them. Do not fix them unasked.
    - One cut, one check. After each cut, run the repo's doc checks. If a check
