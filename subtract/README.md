@@ -11,6 +11,12 @@ read afterwards.
 /subtract src/server
 ```
 
+For an explicit repository-wide pass, run `/subtract --whole-repo` from
+within the target repository. It maps the behaviour the project must keep,
+then looks for whole subsystems that can be removed or reduced. Larger
+refactors can optionally compare how two fresh agents make the same change
+on the before and after versions. See the [whole-repo guide](skills/subtract/references/whole-repo.md).
+
 ## Which skill do I use?
 
 | You want to | Use |

@@ -1,8 +1,8 @@
 ---
 name: subtract
 description: Make a code base smaller and simpler without changing what it does. Find and remove dead, duplicated and forwarding code, check the git history before each deletion, and keep a cut only if the code is easier to read afterwards. Use for "too much code", "code slop", "duplicated code", "dead code", "simplify this module", "reduce reader load", or "clean up this AI-written code". Not for the root cause of a fault (use 5-whys). Not for trimming tests (use test-diet).
-when_to_use: The user wants less code, less duplication or fewer layers in an area, with the same behaviour and a measured result. For a quick tidy of the diff you just wrote, the built-in simplify skill may be enough. For a bug, use 5-whys. For tests, use test-diet. For slow CI, use ci-optimiser.
-argument-hint: "[folder, file or branch]"
+when_to_use: The user wants less code, less duplication or fewer layers, with the same behaviour and a measured result. Use --whole-repo for an explicit repository-wide pass. For a quick tidy of the diff you just wrote, the built-in simplify skill may be enough. For a bug, use 5-whys. For tests, use test-diet. For slow CI, use ci-optimiser.
+argument-hint: "[--whole-repo | folder, file or branch]"
 ---
 
 # Subtract
@@ -16,9 +16,11 @@ folder. Below, `SKILL` means that folder.
 
 ## Steps
 
-1. **Set the scope and start clean.** Use the folder, file or branch the user
-   names. With no name, use the commits on this branch that differ from the
-   default branch. Run `git status`. If it shows uncommitted work, stop and ask
+1. **Set the scope and start clean.** When the user supplies `--whole-repo`,
+   use the repository root and read [the whole-repo guide](references/whole-repo.md)
+   before measuring. Otherwise use the folder, file or branch the user names.
+   With no name, use the commits on this branch that differ from the default
+   branch. Run `git status`. If it shows uncommitted work, stop and ask
    the user to commit or set it aside. Never mix your cuts with their edits.
    Work on a branch. Never cut on the default branch.
 2. **Measure first.** Run the scanner and keep its numbers as the baseline.
