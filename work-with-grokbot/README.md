@@ -1,9 +1,18 @@
 # work-with-grokbot
 
 Hand a plain-language task to your **Grok Bot** assistant (default bot name:
-`claudey`) via the **routine webhook**, then read the bot's Markdown report on
-**this machine** under `~/.claude/grokbot-inbox/<bot>/<id>.md`. The user also
-gets the outcome in the Grok Bot app.
+`claudey`). Two routes:
+
+1. **Routine webhook + local inbox (default).** Read the bot's Markdown report on
+   **this machine** under `~/.claude/grokbot-inbox/<bot>/<id>.md`.
+2. **Courier folder (opt-in).** A shared `agent-courier` folder in Dropbox (or Google
+   Drive). One write-once file per ask and per result; claims by create-if-absent.
+   Works from any machine or cloud session, and for Claude, Codex, ChatGPT and
+   Grok Bot alike. Protocol:
+   [references/courier.md](skills/work-with-grokbot/references/courier.md). Helper:
+   `scripts/courier.py` (makes and checks the files).
+
+The user also gets the outcome in the Grok Bot app.
 
 Typical asks:
 
@@ -50,7 +59,19 @@ Per bot, under `~/.config/grokbot/<bot>/`:
 Default bot folder: `claudey`. Overrides: `GROKBOT_BOT`, `GROKBOT_WEBHOOK_URL`,
 `GROKBOT_WEBHOOK_SECRET`.
 
-## Round trip
+## Courier folder round trip
+
+```bash
+R=work-with-grokbot/skills/work-with-grokbot/scripts/courier.py
+python3 "$R" new-ask --from claude --to grok --ask "Check the staging login page" --links "PR 12"
+# JSON: id, path (inbox/<id>--to-grok.md), content. Create that file with your connector.
+python3 "$R" mine --me grok < names.txt      # worker: keep the asks for me
+python3 "$R" new-claim --id <id> --by grok   # worker: claims/<id>.md
+python3 "$R" new-result --id <id> --from grok --status done --result "Pass"
+python3 "$R" check results/<id>.md           # validate a file
+```
+
+## Webhook round trip
 
 1. **`send.sh`** — queues the task; prints **request id** and **HTTP status** (two lines).
    JSON includes `id`, `task`, `reply_to` (`~/.claude/grokbot-inbox/<bot>/`), and `source`.
@@ -75,7 +96,7 @@ chmod +x "$ROOT"/*.sh
 "$ROOT/inbox.sh" list --bot claudey
 ```
 
-`shellcheck` clean. Tests: `python3 -m unittest tests.test_grokbot_inbox`.
+`shellcheck` clean. Tests: `python3 -m unittest tests.test_grokbot_inbox tests.test_grokbot_courier tests.test_grokbot_send`.
 
 ## License
 

@@ -1,9 +1,11 @@
 ---
 name: work-with-grokbot
 description: |
-  Hand a plain-language task to the user's Grok Bot assistant (e.g. claudey)
-  via a routine webhook, then read results from ~/.claude/grokbot-inbox/<bot>/<id>.md
-  on this machine (or inbox.sh wait). The user also sees results in the Grok Bot app.
+  Hand a plain-language task to the user's Grok Bot assistant (e.g. claudey).
+  Default route: a routine webhook, then read results from
+  ~/.claude/grokbot-inbox/<bot>/<id>.md on this machine (or inbox.sh wait).
+  Second route (opt-in): the shared agent-courier folder in Dropbox (or Drive),
+  which works from a cloud session or between any agents. The user also sees results in the Grok Bot app.
   Use when asked to send something to Grok Bot, claudey, "my bot", hand off
   browser testing, check a staging deploy in a real browser, or run a task on
   the user's Grok Bot instance.
@@ -13,9 +15,55 @@ argument-hint: "[--bot NAME] <task…>"
 
 # Work with Grok Bot
 
-Queue work on one of the user's **Grok Bot** assistants, then pull the written
-report back on **this machine**. There is no HTTP callback; the bot saves a
-Markdown file locally when it finishes (or updates it as status changes).
+Queue work on one of the user's **Grok Bot** assistants, then read the written
+report. There is no HTTP callback. Two routes:
+
+| Route | When | How the report comes back |
+|-------|------|---------------------------|
+| **Webhook + local inbox** (default) | You can run `send.sh` (the webhook secret is on this machine) | `~/.claude/grokbot-inbox/<bot>/<id>.md` on that machine |
+| **Courier folder** (opt-in) | You are a cloud session or any agent without the webhook secret, or the user asks for it | `results/<id>.md` in the shared `agent-courier` folder |
+
+**Status of the courier route for Grok Bot (tested 7 Dec 2026, as `grok`):** these
+work in Dropbox: list the inbox, read an ask, read a file by path alone, claim
+atomically, write a write-once result. Real limits: its routines run at most every
+5 minutes; an unattended write may pause for the user's confirmation (not yet
+proven either way); Dropbox takes text only, so screenshots (browser walks) still
+need the webhook + local inbox, or Drive. So when you can run `send.sh`, use the
+webhook. Use the courier when you cannot, or send both
+(see the doorbell below) so the webhook wakes the bot.
+
+Read [references/courier.md](references/courier.md) and follow it: Dropbox if you
+have it (atomic claims), else Drive. A cloud session cannot read
+`~/.claude/grokbot-inbox`, so it needs the courier route.
+
+The webhook bot is called `claudey` by default. In the courier it is `grok`.
+`courier.py new-ask --to claudey` is turned into `grok`.
+
+### Courier route in short
+
+```bash
+python3 "$SKILL_DIR/scripts/courier.py" new-ask --from claude --to grok \
+  --ask "<one clear goal and pass/fail>" --links "<PR, card number or URL>"
+# prints {"id", "path", "content"}: create that file in agent-courier/ with your connector
+```
+
+Then poll `results/<id>.md` by exact path every 60 seconds (15 minutes by default),
+read it, and move the ask to `done/`. Report the id and the folder to the user. The
+user also sees the outcome in the Grok Bot app. Never put private mail text, secrets
+or personal data in the folder.
+
+**Doorbell (optional):** to wake the bot at once, also send the webhook with the same
+id and one reply place, so the result goes to one place only:
+
+```bash
+"$SEND_SH" --id <id> --reply-to "dropbox:/agent-courier/results/<id>.md" -- \
+  "Courier ask <id>: read /agent-courier/inbox/<id>--to-grok.md and answer in /agent-courier/results/<id>.md"
+```
+
+Then the bot writes the result to the courier folder, not the local inbox. Without the
+doorbell the bot must poll the folder on its own schedule.
+
+The rest of this file describes the **webhook + local inbox** route.
 
 The user **also** sees the outcome in the **Grok Bot app**. Mention both channels.
 
@@ -149,6 +197,7 @@ On **non-2xx**: surface stderr without secrets; do not assume the task ran.
 
 ## Rules
 
+- **Webhook first when you can run it** — the courier folder is opt-in until Grok Bot is confirmed to take asks there.
 - **Save the id** — without it you cannot match the inbox file.
 - **Secrets stay local** — no URL/secret in repo, commits, or chat logs.
 - **Not** `handoff-to-agent` (session doc + optional Herdr spawn).
