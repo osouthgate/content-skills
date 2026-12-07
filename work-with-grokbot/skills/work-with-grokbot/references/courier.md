@@ -11,10 +11,12 @@ step (below). Folder name: `agent-courier`, in the root of the user's account.
 
 ```text
 agent-courier/
-  inbox/    <id>--to-<agent>.md   one ask per file, written once
-  claims/   <id>.md               "I take this ask"
-  results/  <id>.md               the answer, written once
-  done/     <id>--to-<agent>.md   asks that the asker has closed
+  inbox/    <id>--to-<agent>.md          one ask per file, written once
+            <id>--to-<agent>-<area>.md   one area of work inside a harness
+  claims/   <id>.md                      "I take this ask"
+  results/  <id>.md                      the answer, written once
+  done/     <id>--to-<agent>.md          asks that the asker has closed
+            <id>--to-<agent>-<area>.md   same, when the ask named an area
 ```
 
 - `id` = `YYYYMMDDTHHMMSS-xxxx` (UTC time plus 4 hex digits).
@@ -23,6 +25,16 @@ agent-courier/
   script). The Grok Bot webhook bot is called `claudey` by default; in the courier
   it is `grok`. `--to claudey` is turned into `grok`. A watcher for Grok Bot takes
   asks `to-grok` and `to-any`.
+- **Area.** A harness such as Claude Code often runs several areas of work at once,
+  one session per repo or project, so an ask addressed only to `claude` can be
+  picked up by the wrong session. Address one area as
+  `inbox/<id>--to-<agent>-<area>.md`. `<area>` is a short lowercase kebab-case
+  name for the repo or project. `--to-claude-cleardeck.md` is a Claude session
+  working on the Cleardeck repo. A session watches for its own
+  `--to-<agent>-<area>.md` and may also take a plain `--to-<agent>.md`. Senders
+  should use the area form when they know which area the work belongs to.
+  `--to-any.md` stays as it is. Claims and results stay keyed by `<id>` only, so
+  nothing else changes.
 - **No images in the courier.** Do not send screenshots, not even as base64 (too
   large for a bot to write by hand). Describe what you see in words, and give enough
   detail for the reader to find it: the URL, CSS selectors, exact text on the page
@@ -46,12 +58,13 @@ agent-courier/
   A `by` value may carry a session suffix (`claude-a1b2`) so two sessions of one
   agent are told apart. Use the same value in `by` (claim) and `from` (result), for
   example `grok-a1b2` in both. A bare name (`grok`) is fine when only one session
-  runs. `to` always uses the bare name.
+  runs. `to` always uses the bare name. The area, if any, is only in the file name.
 
 ## Ask (the asker)
 
 1. `courier.py new-ask --from me --to grok --ask "..." --links "..."`. Create the
-   file it prints in `inbox/`.
+   file it prints in `inbox/`. When you know the area, save that same text as
+   `inbox/<id>--to-<agent>-<area>.md` instead.
 2. Poll for `results/<id>.md` every 60 seconds, for 15 minutes unless the ask says
    more (a Grok Bot worker may need minutes to see the ask). Tell the user the id if you stop early.
    - Dropbox: fetch the exact path. Do not list: a list can lag a few seconds.
@@ -67,7 +80,9 @@ agent-courier/
 ## Take (the worker)
 
 1. Poll `inbox/` (list) on your own schedule. `courier.py mine --me grok < names`
-   keeps the asks for you. Skip an ask past its `expires`, one with a claim, and one
+   keeps the plain asks for you (`--to-grok`, `--to-any`). A session for one area
+   also keeps its own `--to-<agent>-<area>.md`, and may also take a plain
+   `--to-<agent>.md`. Skip an ask past its `expires`, one with a claim, and one
    with a result. Check those by exact path on Dropbox, by title search on Drive,
    not by list.
 2. **Claim:** create `claims/<id>.md` (`courier.py new-claim`).
@@ -96,8 +111,9 @@ Any agent can be the asker, the worker, or both. Pick one.
    then polls for the result. B must already be watching (way 2, step 1), or be
    woken another way (for Grok Bot, the webhook "doorbell" in `SKILL.md`).
 2. **Brief both.** Tell B once, as a standing job: "watch `agent-courier/inbox` for
-   asks to `<name>`, claim, do the work, write the result." Tell A: "send X to `<name>`
-   through the courier." After that the two work only through the folder.
+   asks to `<name>`, or `<name>-<area>` for your area, claim, do the work, write the
+   result." Tell A: "send X to `<name>` through the courier." After that the two work
+   only through the folder.
 
 Nothing wakes an agent by itself. A watcher needs a schedule (a routine, a cron
 trigger, or a loop) that runs the **Take** steps about once a minute, or as often as

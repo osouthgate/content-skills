@@ -50,6 +50,11 @@ python3 "$SKILL_DIR/scripts/courier.py" new-ask --from claude --to grok \
 # prints {"id", "path", "content"}: create that file in agent-courier/ with your connector
 ```
 
+The path is `inbox/<id>--to-<agent>.md` (here `--to-grok.md`). For one area of work
+inside a harness, create the same text as `inbox/<id>--to-<agent>-<area>.md`
+instead (for example `--to-claude-cleardeck.md`). Claims and results stay keyed
+by `<id>` only.
+
 Then poll `results/<id>.md` by exact path every 60 seconds (15 minutes by default),
 read it, and move the ask to `done/`. Report the id and the folder to the user. The
 user also sees the outcome in the Grok Bot app. Never put private mail text, secrets
