@@ -3,12 +3,12 @@
 Hand a plain-language task to your **Grok Bot** assistant (default bot name:
 `claudey`). Two routes:
 
-1. **Relay folder (default).** A shared `agent-relay` folder in Dropbox (or Google
+1. **Courier folder (default).** A shared `agent-courier` folder in Dropbox (or Google
    Drive). One write-once file per ask and per result; claims by create-if-absent.
    Works from any machine or cloud session, and for Claude, Codex, ChatGPT and
    Grok Bot alike. Protocol:
-   [references/relay.md](skills/work-with-grokbot/references/relay.md). Helper:
-   `scripts/relay.py` (makes and checks the files).
+   [references/courier.md](skills/work-with-grokbot/references/courier.md). Helper:
+   `scripts/courier.py` (makes and checks the files).
 2. **Routine webhook + local inbox (fallback).** Read the bot's Markdown report on
    **this machine** under `~/.claude/grokbot-inbox/<bot>/<id>.md`.
 
@@ -59,10 +59,10 @@ Per bot, under `~/.config/grokbot/<bot>/`:
 Default bot folder: `claudey`. Overrides: `GROKBOT_BOT`, `GROKBOT_WEBHOOK_URL`,
 `GROKBOT_WEBHOOK_SECRET`.
 
-## Relay folder round trip
+## Courier folder round trip
 
 ```bash
-R=work-with-grokbot/skills/work-with-grokbot/scripts/relay.py
+R=work-with-grokbot/skills/work-with-grokbot/scripts/courier.py
 python3 "$R" new-ask --from claude --to grok --ask "Check the staging login page" --links "PR 12"
 # JSON: id, path (inbox/<id>--to-grok.md), content. Create that file with your connector.
 python3 "$R" mine --me grok < names.txt      # worker: keep the asks for me

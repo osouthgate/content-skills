@@ -1,4 +1,4 @@
-"""Agent relay file maker and checker (work-with-grokbot/scripts/relay.py)."""
+"""Agent courier file maker and checker (work-with-grokbot/scripts/courier.py)."""
 import json
 import subprocess
 import sys
@@ -7,17 +7,17 @@ import unittest
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
-RELAY = ROOT / "work-with-grokbot" / "skills" / "work-with-grokbot" / "scripts" / "relay.py"
+COURIER = ROOT / "work-with-grokbot" / "skills" / "work-with-grokbot" / "scripts" / "courier.py"
 
 
 def run(*args, stdin=None):
     return subprocess.run(
-        [sys.executable, str(RELAY), *args],
+        [sys.executable, str(COURIER), *args],
         input=stdin, text=True, capture_output=True, check=False,
     )
 
 
-class RelayTest(unittest.TestCase):
+class CourierTest(unittest.TestCase):
     def make(self, *args):
         out = run(*args)
         self.assertEqual(out.returncode, 0, out.stderr)

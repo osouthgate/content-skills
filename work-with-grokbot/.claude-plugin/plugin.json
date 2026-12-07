@@ -1,6 +1,6 @@
 {
   "name": "work-with-grokbot",
-  "description": "Hand a plain-language task to your Grok Bot assistant through a shared Dropbox or Drive folder (agent-relay), or a routine webhook as fallback; read the Markdown report (the user also sees results in the Grok Bot app).",
+  "description": "Hand a plain-language task to your Grok Bot assistant through a shared Dropbox or Drive folder (agent-courier), or a routine webhook as fallback; read the Markdown report (the user also sees results in the Grok Bot app).",
   "version": "0.2.0",
   "author": {
     "name": "Oliver Southgate",
@@ -16,7 +16,7 @@
     "webhook",
     "dropbox",
     "google-drive",
-    "agent-relay",
+    "agent-courier",
     "browser-testing",
     "delegation",
     "claude",

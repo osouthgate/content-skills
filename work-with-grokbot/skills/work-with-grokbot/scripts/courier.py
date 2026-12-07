@@ -1,17 +1,17 @@
 #!/usr/bin/env python3
-"""Make and check agent-relay files (see references/relay.md).
+"""Make and check agent-courier files (see references/courier.md).
 
 The script only prints text. The agent then writes the file with its own
 Dropbox or Drive connector. Python standard library only.
 
-  relay.py new-ask    --from A --to B --ask TEXT [--links TEXT] [--expires ISO] [--retry-of ID] [--id ID]
-  relay.py new-claim  --id ID --by A
-  relay.py new-result --id ID --from A --status done|failed|blocked|needs_user --result TEXT [--links TEXT]
-  relay.py mine       --me A < names.txt     (keep inbox names addressed to A or any)
-  relay.py check      FILE                   (front matter and content rules)
+  courier.py new-ask    --from A --to B --ask TEXT [--links TEXT] [--expires ISO] [--retry-of ID] [--id ID]
+  courier.py new-claim  --id ID --by A
+  courier.py new-result --id ID --from A --status done|failed|blocked|needs_user --result TEXT [--links TEXT]
+  courier.py mine       --me A < names.txt     (keep inbox names addressed to A or any)
+  courier.py check      FILE                   (front matter and content rules)
 
 Output of new-* is JSON: {"id", "path", "content"}; path is relative to the
-agent-relay folder.
+agent-courier folder.
 """
 import argparse
 import json
