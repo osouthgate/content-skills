@@ -8,7 +8,7 @@ This plugin keeps one canonical implementation:
 skills/youtube-transcript/scripts/yt_transcribe.py
 ```
 
-The standalone CLI launcher in `bin/youtube-transcript` runs that same script, so the plugin and CLI do not drift.
+For the command line, run that same script directly, so the plugin and CLI do not drift. Plugins hosted on claude.ai may not ship a top-level `bin/` folder.
 
 ## Claude Code install
 
@@ -41,16 +41,16 @@ OPENAI_API_KEY=sk-...
 Run the CLI:
 
 ```powershell
-python .\bin\youtube-transcript "https://www.youtube.com/watch?v=AgQ4cwL5eOM" --captions-only
-python .\bin\youtube-transcript "C:\Users\me\Downloads\talk.mp4"
-python .\bin\youtube-transcript "https://www.youtube.com/watch?v=AgQ4cwL5eOM" --summary
-python .\bin\youtube-transcript --file "C:\Users\me\Documents\video.transcript.md" --summary
+python .\skills\youtube-transcript\scripts\yt_transcribe.py "https://www.youtube.com/watch?v=AgQ4cwL5eOM" --captions-only
+python .\skills\youtube-transcript\scripts\yt_transcribe.py "C:\Users\me\Downloads\talk.mp4"
+python .\skills\youtube-transcript\scripts\yt_transcribe.py "https://www.youtube.com/watch?v=AgQ4cwL5eOM" --summary
+python .\skills\youtube-transcript\scripts\yt_transcribe.py --file "C:\Users\me\Documents\video.transcript.md" --summary
 ```
 
 Outputs default to `~/Documents/YouTube Transcripts`, not the repo checkout. Override with:
 
 ```powershell
-python .\bin\youtube-transcript "https://www.youtube.com/watch?v=VIDEO_ID" --output-dir "C:\Users\me\Documents\Transcripts"
+python .\skills\youtube-transcript\scripts\yt_transcribe.py "https://www.youtube.com/watch?v=VIDEO_ID" --output-dir "C:\Users\me\Documents\Transcripts"
 ```
 
 ## Frame notes
