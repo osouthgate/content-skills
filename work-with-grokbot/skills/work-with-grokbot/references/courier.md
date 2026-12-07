@@ -130,7 +130,7 @@ its platform allows. An agent that is not running does not see the ask; it waits
 | Claude | Yes, tested | Dropbox connector: create, list, fetch, move, delete. |
 | Codex | Yes | Dropbox remote MCP (beta): `codex mcp add DropboxMCP --url https://mcp.dropbox.com/mcp`, then `codex mcp login DropboxMCP`. Same tools as above. |
 | ChatGPT | Yes | Dropbox app: reads, creates, moves. It asks permission before changes, so an unattended poll can stall. |
-| Grok Bot | Yes, tested 7 Dec 2026 (as `grok`) | Works: list the inbox, read an ask, read a file by path alone, claim (a second claim fails with `ALREADY_EXISTS`), write a result (a second write fails the same way). `courier.py check` accepted all three files. Limits: its routines run at most every **5 minutes**; an **unattended write may pause for the user's confirmation** (not yet proven either way); Dropbox takes **text only** (a PNG landed as a 72-byte text file). Asks to `claudey` are turned into `grok`; a watcher must look for `grok`. |
+| Grok Bot | Yes, tested 7 Dec 2026 (as `grok`) | Works: list the inbox, read an ask, read a file by path alone, claim (a second claim fails with `ALREADY_EXISTS`), write a result (a second write fails the same way). `courier.py check` accepted all three files. Limits: its routines run at most every **5 minutes**; a claim and a result written in a Grok Bot run on 7 Dec 18:03 needed **no confirmation** (a chat run, not a scheduled routine; `courier.py accept` passed), but a **scheduled routine with nobody there is not yet proven**; Dropbox takes **text only** (a PNG landed as a 72-byte text file). Asks to `claudey` are turned into `grok`; a watcher must look for `grok`. |
 
 ## Open risks
 
@@ -138,9 +138,10 @@ its platform allows. An agent that is not running does not see the ask; it waits
   or CLI, not REST. The term is not defined. The Drive route uses the MCP
   connector, so it should be inside the rule, but this is unconfirmed. The Dropbox
   route has no such notice. This is why Dropbox is first choice.
-- **Unattended writes:** Dropbox writes may ask the user to confirm. A routine with
-  nobody there could stall on that. Not yet tested. Until it is, an ask is only sure
-  to be taken while the user can answer prompts.
+- **Unattended writes:** one Grok Bot run wrote its claim and result with no
+  confirmation prompt. That run was a chat run, not a scheduled routine. A routine with
+  nobody there is not yet tested, so an ask is only sure to be taken while the user
+  is around.
 - **Polling:** nothing notifies an agent. Delay is the poll interval: 60 seconds for
   an asker; a worker's own schedule (Grok Bot: at most every 5 minutes). To wake a
   worker at once, use the webhook doorbell (`SKILL.md`). Plan on up to 5 minutes
