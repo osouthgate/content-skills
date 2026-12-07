@@ -86,6 +86,22 @@ class CourierTest(unittest.TestCase):
             f = self.put(tmp, "inbox", f"{made['id']}--to-codex.md", made["content"])
             self.assertNotEqual(run("check", str(f)).returncode, 0)
 
+    def test_area_suffix_matches_the_bare_agent(self):
+        made = self.make("new-ask", "--from", "grok", "--to", "claude", "--ask", "x")
+        self.assertIn("to: claude\n", made["content"])
+        self.assertTrue(made["path"].endswith("--to-claude.md"))
+        with tempfile.TemporaryDirectory() as tmp:
+            ok = self.put(tmp, "inbox", f"{made['id']}--to-claude-cleardeck.md", made["content"])
+            checked = run("check", str(ok))
+            self.assertEqual(checked.returncode, 0, checked.stderr)
+            hyphens = self.put(tmp, "inbox", f"{made['id']}--to-claude-my-app.md", made["content"])
+            checked = run("check", str(hyphens))
+            self.assertEqual(checked.returncode, 0, checked.stderr)
+            other = self.put(tmp, "inbox", f"{made['id']}--to-codex-cleardeck.md", made["content"])
+            self.assertNotEqual(run("check", str(other)).returncode, 0)
+            broken = self.put(tmp, "inbox", f"{made['id']}--to-claude-.md", made["content"])
+            self.assertNotEqual(run("check", str(broken)).returncode, 0)
+
     def test_git_scp_remote_is_not_an_email_but_real_addresses_are(self):
         ok = run("new-ask", "--from", "claude", "--to", "grok", "--ask", "x",
                  "--links", "git@github.com:osouthgate/content-skills.git")

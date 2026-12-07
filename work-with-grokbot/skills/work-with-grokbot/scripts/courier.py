@@ -205,9 +205,12 @@ def file_problems(path, forced=None):
                 problems.append(f"bad {k}")
         if meta.get("to") and meta["to"] not in AGENTS:
             problems.append(f"to must be one of {', '.join(AGENTS)}")
+        # Area is only in the file name: --to-<agent>.md or --to-<agent>-<area>.md.
+        # <area> is lowercase kebab-case. `to` stays the bare agent name.
+        area = r"(?:-[a-z0-9]+(?:-[a-z0-9]+)*)?"
         if meta.get("to") and base.startswith(meta.get("id", "")) and not re.search(
-                rf"--to-{re.escape(meta['to'])}\.md$", base):
-            problems.append("file name does not end with --to-<to>.md")
+                rf"--to-{re.escape(meta['to'])}{area}\.md$", base):
+            problems.append("file name does not end with --to-<to>.md or --to-<to>-<area>.md")
         if meta.get("retry_of") and not ID_RE.match(meta["retry_of"]):
             problems.append("bad retry_of")
     elif kind == "claim":
