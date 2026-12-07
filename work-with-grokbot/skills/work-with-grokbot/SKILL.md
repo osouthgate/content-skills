@@ -25,11 +25,14 @@ report. There is no HTTP callback. Two routes:
 
 **Status of the courier route for Grok Bot (tested 7 Dec 2026, as `grok`):** these
 work in Dropbox: list the inbox, read an ask, read a file by path alone, claim
-atomically, write a write-once result. Real limits: its routines run at most every
-5 minutes; an unattended write may pause for the user's confirmation (not yet
-proven either way); Dropbox takes text only, so screenshots (browser walks) still
-need the webhook + local inbox, or Drive. So when you can run `send.sh`, use the
-webhook. Use the courier when you cannot, or send both
+atomically, write a write-once result. Grok Bot watches the inbox for new asks (no
+fixed interval; the delay depends on the platform's polling). An unattended run
+passed on 7 Dec 2026: nobody in its chat, no confirmation prompt, claim 2 min 35 s
+after the ask, result 3 s later (one sample). Real limit: Dropbox takes text only, so
+the courier carries **no images**. A result describes what the bot saw in words, with
+URLs, CSS selectors, quoted page text, where each thing is (header, left menu, third
+table row), its state and the steps taken. If a task truly needs a screenshot, use
+the webhook + local inbox. So when you can run `send.sh`, use the webhook. Use the courier when you cannot, or send both
 (see the doorbell below) so the webhook wakes the bot.
 
 Read [references/courier.md](references/courier.md) and follow it: Dropbox if you
