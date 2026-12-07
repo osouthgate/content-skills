@@ -104,6 +104,27 @@ class CourierTest(unittest.TestCase):
         out = run("mine", "--me", "claudey", stdin="20261207T170300-aaaa--to-grok.md")
         self.assertEqual(out.stdout.split(), ["20261207T170300-aaaa--to-grok.md"])
 
+    def test_claudey_alias_also_covers_by_and_from_with_a_suffix(self):
+        ask = self.make("new-ask", "--from", "claudey", "--to", "any", "--ask", "x")
+        self.assertIn("from: grok\n", ask["content"])
+        claim = self.make("new-claim", "--id", ask["id"], "--by", "claudey-a1b2")
+        self.assertIn("by: grok-a1b2\n", claim["content"])
+        res = self.make("new-result", "--id", ask["id"], "--from", "claudey-a1b2", "--status", "done", "--result", "ok")
+        self.assertIn("from: grok-a1b2\n", res["content"])
+        with tempfile.TemporaryDirectory() as tmp:
+            c = self.put(tmp, "claims", Path(claim["path"]).name, claim["content"])
+            r = self.put(tmp, "results", Path(res["path"]).name, res["content"])
+            self.assertEqual(run("accept", "--claim", str(c), "--result", str(r)).returncode, 0)
+
+    def test_urls_with_a_user_part_are_not_emails(self):
+        for link in ("ssh://git@github.com/osouthgate/content-skills.git",
+                     "ssh://git@github.com:22/osouthgate/content-skills.git",
+                     "https://user@example.org/path"):
+            ok = run("new-ask", "--from", "claude", "--to", "grok", "--ask", "x", "--links", link)
+            self.assertEqual(ok.returncode, 0, f"{link}: {ok.stderr}")
+        bad = run("new-ask", "--from", "claude", "--to", "grok", "--ask", "mail ssh://x and jo@example.org")
+        self.assertNotEqual(bad.returncode, 0)
+
     def test_naive_expiry_is_refused_and_offset_is_kept(self):
         bad = run("new-ask", "--from", "claude", "--to", "grok", "--ask", "x", "--expires", "2026-12-08T17:00:00")
         self.assertNotEqual(bad.returncode, 0)

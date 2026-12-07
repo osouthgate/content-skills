@@ -130,7 +130,7 @@ its platform allows. An agent that is not running does not see the ask; it waits
 | Claude | Yes, tested | Dropbox connector: create, list, fetch, move, delete. |
 | Codex | Yes | Dropbox remote MCP (beta): `codex mcp add DropboxMCP --url https://mcp.dropbox.com/mcp`, then `codex mcp login DropboxMCP`. Same tools as above. |
 | ChatGPT | Yes | Dropbox app: reads, creates, moves. It asks permission before changes, so an unattended poll can stall. |
-| Grok Bot | Yes, tested 7 Dec 2026 | Grok Bot listed the inbox, read an ask, claimed it, and wrote a result; a second claim and a second result write both failed with `ALREADY_EXISTS`; `courier.py check` accepted all three files. Its connector writes **text only** (a PNG landed as a 72-byte text file). Its routines run at most every **5 minutes**, not every minute. Not proven: a routine running with nobody there (Dropbox writes may ask for a confirmation). |
+| Grok Bot | Yes, tested 7 Dec 2026 (as `grok`) | Works: list the inbox, read an ask, read a file by path alone, claim (a second claim fails with `ALREADY_EXISTS`), write a result (a second write fails the same way). `courier.py check` accepted all three files. Limits: its routines run at most every **5 minutes**; an **unattended write may pause for the user's confirmation** (not yet proven either way); Dropbox takes **text only** (a PNG landed as a 72-byte text file). Asks to `claudey` are turned into `grok`; a watcher must look for `grok`. |
 
 ## Open risks
 

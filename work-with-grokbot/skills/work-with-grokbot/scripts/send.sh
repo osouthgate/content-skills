@@ -44,9 +44,12 @@ Config (never commit these):
   ~/.config/grokbot/<bot>/webhook-url
   ~/.config/grokbot/<bot>/webhook-secret   (chmod 600 recommended)
 
-Payload always includes id, reply_to (~/.claude/grokbot-inbox/<bot>/), and source.
+Payload always includes id, reply_to, and source. reply_to is the local inbox
+(~/.claude/grokbot-inbox/<bot>/) unless --reply-to is given. With --reply-to the
+bot is told to write the result there instead, and the literal <id> in the value
+is replaced by the request id (a value without <id> is refused).
 On success prints two lines: request id, then HTTP status code.
-A 2xx means queued; the bot writes the report to the inbox path on this machine.
+A 2xx means queued; the bot writes the report to the reply_to place.
 EOF
 }
 
@@ -152,7 +155,14 @@ if [[ -z "$EXTRA_SOURCE" ]]; then
   EXTRA_SOURCE="$(grokbot_default_source)"
 fi
 
-REPLY_TO="${EXTRA_REPLY_TO:-$(grokbot_reply_to "$BOT")}"
+if [[ -n "$EXTRA_REPLY_TO" ]]; then
+  case "$EXTRA_REPLY_TO" in
+    *'<id>'*) REPLY_TO="${EXTRA_REPLY_TO//<id>/$REQUEST_ID}" ;;
+    *) die "--reply-to must contain <id> (it is replaced by the request id): ${EXTRA_REPLY_TO}" ;;
+  esac
+else
+  REPLY_TO="$(grokbot_reply_to "$BOT")"
+fi
 
 require_cmd curl
 require_cmd jq

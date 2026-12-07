@@ -67,6 +67,16 @@ def name(value, label):
     return value
 
 
+def who(value, label):
+    """A sender name (--from, --by): lower case, may carry a session suffix.
+    The alias claudey is turned into grok, also in claudey-a1b2."""
+    value = name(value, label)
+    for old, new in ALIASES.items():
+        if value == old or value.startswith(old + "-"):
+            return new + value[len(old):]
+    return value
+
+
 def agent(value, label):
     value = ALIASES.get(name(value, label), value)
     if value not in AGENTS:
@@ -90,6 +100,9 @@ def emit(rid, path, content):
 def has_email(text):
     for m in EMAIL_RE.finditer(text):
         tail = text[m.end():m.end() + 2]
+        # user@host in a URL (ssh://git@host/x, https://user@host) is not mail.
+        if text[:m.start()].endswith("://"):
+            continue
         # git@host:path is an SCP-style git remote, not a mail address.
         if m.group().startswith("git@") and len(tail) == 2 and tail[0] == ":" and not tail[1].isspace():
             continue
@@ -117,7 +130,7 @@ def cmd_new_ask(a):
     expires = iso(a.expires, "--expires") if a.expires else (
         datetime.now(timezone.utc).replace(microsecond=0) + timedelta(hours=24)).isoformat()
     head = front([
-        ("id", rid), ("from", name(a.frm, "--from")), ("to", to),
+        ("id", rid), ("from", who(a.frm, "--from")), ("to", to),
         ("created", now()), ("expires", expires), ("retry_of", a.retry_of),
     ])
     body = f"\n## Ask\n\n{a.ask.strip()}\n\n## Links\n\n{(a.links or 'None.').strip()}\n"
@@ -127,7 +140,7 @@ def cmd_new_ask(a):
 def cmd_new_claim(a):
     if not ID_RE.match(a.id):
         sys.exit(f"bad id: {a.id!r}")
-    head = front([("id", a.id), ("by", name(a.by, "--by")), ("claimed_at", now())])
+    head = front([("id", a.id), ("by", who(a.by, "--by")), ("claimed_at", now())])
     emit(a.id, f"claims/{a.id}.md", head)
 
 
@@ -135,7 +148,7 @@ def cmd_new_result(a):
     if not ID_RE.match(a.id):
         sys.exit(f"bad id: {a.id!r}")
     head = front([
-        ("id", a.id), ("from", name(a.frm, "--from")), ("status", a.status), ("finished_at", now()),
+        ("id", a.id), ("from", who(a.frm, "--from")), ("status", a.status), ("finished_at", now()),
     ])
     body = f"\n## Result\n\n{a.result.strip()}\n\n## Links\n\n{(a.links or 'None.').strip()}\n"
     emit(a.id, f"results/{a.id}.md", head + body)
