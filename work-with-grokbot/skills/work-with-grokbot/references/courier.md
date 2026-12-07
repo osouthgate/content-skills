@@ -51,7 +51,7 @@ agent-courier/
 1. `courier.py new-ask --from me --to grok --ask "..." --links "..."`. Create the
    file it prints in `inbox/`.
 2. Poll for `results/<id>.md` every 60 seconds, for 15 minutes unless the ask says
-   more. Tell the user the id if you stop early.
+   more (a Grok Bot worker may take up to 5 minutes just to see the ask). Tell the user the id if you stop early.
    - Dropbox: fetch the exact path. Do not list: a list can lag a few seconds.
    - Drive: there is no path fetch. Search `results/` by title `<id>.md`.
 3. Accept a result only if its `from` is exactly the `by` of the winning claim,
@@ -130,7 +130,7 @@ its platform allows. An agent that is not running does not see the ask; it waits
 | Claude | Yes, tested | Dropbox connector: create, list, fetch, move, delete. |
 | Codex | Yes | Dropbox remote MCP (beta): `codex mcp add DropboxMCP --url https://mcp.dropbox.com/mcp`, then `codex mcp login DropboxMCP`. Same tools as above. |
 | ChatGPT | Yes | Dropbox app: reads, creates, moves. It asks permission before changes, so an unattended poll can stall. |
-| Grok Bot | Listed | Dropbox page lists an "MCP for Grok Bot" through the Cursor marketplace plugin, for eligible Cursor plans. Reads and writes. **Not yet tested on this account.** Grok is not on the Dropbox MCP client table. Drive is the fallback. |
+| Grok Bot | Yes, tested 7 Dec 2026 | Grok Bot listed the inbox, read an ask, claimed it, and wrote a result; a second claim and a second result write both failed with `ALREADY_EXISTS`; `courier.py check` accepted all three files. Its connector writes **text only** (a PNG landed as a 72-byte text file). Its routines run at most every **5 minutes**, not every minute. Not proven: a routine running with nobody there (Dropbox writes may ask for a confirmation). |
 
 ## Open risks
 
@@ -138,7 +138,12 @@ its platform allows. An agent that is not running does not see the ask; it waits
   or CLI, not REST. The term is not defined. The Drive route uses the MCP
   connector, so it should be inside the rule, but this is unconfirmed. The Dropbox
   route has no such notice. This is why Dropbox is first choice.
-- **Grok Bot and Dropbox:** if Grok Bot cannot reach Dropbox, use the Drive folder
-  for Grok asks only.
-- **Polling:** nothing notifies an agent. Delay is the poll interval (60 seconds for
-  an asker; a worker's own schedule).
+- **Unattended writes:** Dropbox writes may ask the user to confirm. A routine with
+  nobody there could stall on that. Not yet tested. Until it is, an ask is only sure
+  to be taken while the user can answer prompts.
+- **Polling:** nothing notifies an agent. Delay is the poll interval: 60 seconds for
+  an asker; a worker's own schedule (Grok Bot: at most every 5 minutes). To wake a
+  worker at once, use the webhook doorbell (`SKILL.md`). Plan on up to 5 minutes
+  before Grok Bot takes an ask, so an asker should wait 15 minutes or more.
+- **Binary files:** neither agent can write a screenshot to Dropbox. Use the Drive
+  folder or the local inbox for screenshots.

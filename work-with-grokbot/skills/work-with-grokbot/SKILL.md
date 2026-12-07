@@ -23,11 +23,13 @@ report. There is no HTTP callback. Two routes:
 | **Webhook + local inbox** (default) | You can run `send.sh` (the webhook secret is on this machine) | `~/.claude/grokbot-inbox/<bot>/<id>.md` on that machine |
 | **Courier folder** (opt-in) | You are a cloud session or any agent without the webhook secret, or the user asks for it | `results/<id>.md` in the shared `agent-courier` folder |
 
-**Status of the courier route for Grok Bot:** sending works (tested from Claude on
-Dropbox). That Grok Bot can take asks there (list, claim, write a result, run on a
-schedule) is **not confirmed yet**. Until it is, an ask in the folder may expire
-unread. So when you can run `send.sh`, use the webhook. Use the courier when you
-cannot, or send both (see the doorbell below) so the webhook wakes the bot.
+**Status of the courier route for Grok Bot (tested 7 Dec 2026):** Grok Bot can list
+the inbox, read an ask, claim it (atomic) and write a result in Dropbox. Not proven
+yet: a routine running unattended (Dropbox writes may ask for confirmation), and
+anything faster than a 5 minute schedule. Its Dropbox connector writes text only, so
+screenshots (browser walks) still need the webhook + local inbox, or Drive. So when
+you can run `send.sh`, use the webhook. Use the courier when you cannot, or send both
+(see the doorbell below) so the webhook wakes the bot.
 
 Read [references/courier.md](references/courier.md) and follow it: Dropbox if you
 have it (atomic claims), else Drive. A cloud session cannot read
