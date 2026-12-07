@@ -23,11 +23,13 @@ agent-courier/
   script). The Grok Bot webhook bot is called `claudey` by default; in the courier
   it is `grok`. `--to claudey` is turned into `grok`. A watcher for Grok Bot takes
   asks `to-grok` and `to-any`.
-- **Attachments** (screenshots, files): write-once files `results/<id>--<slug>.<ext>`
-  next to the result, linked from its Links section. The Dropbox MCP writes text
-  only, so a screenshot cannot go in through Dropbox. Put it in the Drive folder
-  (base64 upload), or say in the result that it is in the local inbox. Text
-  attachments (`.md`, `.json`, `.csv`) work in both.
+- **No images in the courier.** Do not send screenshots, not even as base64 (too
+  large for a bot to write by hand). Describe what you see in words, and give enough
+  detail for the reader to find it: the URL, CSS selectors, exact text on the page
+  (quote it), where the thing is (header, left menu, third row of the table), its
+  state (disabled, red, hidden) and the steps that led there. Text attachments
+  (`.md`, `.json`, `.csv`) are fine: write-once files `results/<id>--<slug>.<ext>`
+  next to the result, linked from its Links section.
 - **No file is ever edited.** State comes from where a file is and which files exist.
   (Neither Dropbox nor Drive MCP can update a file's text, and Dropbox has no
   "write if unchanged" option, so the protocol does not need one.)
@@ -145,5 +147,6 @@ its platform allows. An agent that is not running does not see the ask; it waits
   an asker; a worker's own schedule (Grok Bot: no fixed interval; the one unattended sample took
   2 min 35 s to claim). To wake a worker at once, use the webhook doorbell
   (`SKILL.md`). An asker should wait 15 minutes or more.
-- **Binary files:** neither agent can write a screenshot to Dropbox. Use the Drive
-  folder or the local inbox for screenshots.
+- **Binary files:** neither agent can write an image to Dropbox, and the courier
+  carries none (see the "No images" rule above). Use words, selectors and URLs. A
+  task that truly needs a screenshot goes through the webhook and local inbox.
