@@ -1,7 +1,7 @@
 {
   "name": "youtube-transcript",
   "description": "Extract YouTube captions/transcripts, transcribe local audio/video files, summarize transcript files, make frame notes for slides and diagrams, and fall back to OpenAI audio transcription when captions are unavailable.",
-  "version": "0.2.0",
+  "version": "0.2.1",
   "author": {
     "name": "Oliver Southgate",
     "url": "https://github.com/osouthgate"

@@ -8,7 +8,7 @@ This plugin keeps one canonical implementation:
 skills/podcast-transcript/scripts/podcast_transcribe.py
 ```
 
-The standalone CLI launcher in `bin/podcast-transcript` runs that same script, so the plugin and CLI do not drift.
+For the command line, run that same script directly, so the plugin and CLI do not drift. Plugins hosted on claude.ai may not ship a top-level `bin/` folder.
 
 Spotify is used only as an episode identifier: the script reads Spotify metadata, matches the episode against Apple's public podcast catalog, and pulls audio/transcript from the publisher's public RSS feed. It never downloads or records Spotify's stream, and Spotify-exclusive episodes with no public source are unsupported.
 
@@ -46,16 +46,16 @@ SPOTIFY_CLIENT_SECRET=
 Run the CLI:
 
 ```bash
-./bin/podcast-transcript "https://open.spotify.com/episode/EPISODE_ID"
-./bin/podcast-transcript "https://podcasts.apple.com/gb/podcast/show/id123?i=456"
-./bin/podcast-transcript "https://example.com/feed.xml" --episode "Episode title"
-./bin/podcast-transcript "/path/to/episode.mp3" --summary
+python3 skills/podcast-transcript/scripts/podcast_transcribe.py "https://open.spotify.com/episode/EPISODE_ID"
+python3 skills/podcast-transcript/scripts/podcast_transcribe.py "https://podcasts.apple.com/gb/podcast/show/id123?i=456"
+python3 skills/podcast-transcript/scripts/podcast_transcribe.py "https://example.com/feed.xml" --episode "Episode title"
+python3 skills/podcast-transcript/scripts/podcast_transcribe.py "/path/to/episode.mp3" --summary
 ```
 
 Outputs default to `~/Documents/Podcast Transcripts`, not the repo checkout. Override with:
 
 ```bash
-./bin/podcast-transcript "EPISODE_URL" --output-dir "/path/to/transcripts"
+python3 skills/podcast-transcript/scripts/podcast_transcribe.py "EPISODE_URL" --output-dir "/path/to/transcripts"
 ```
 
 The default `auto` transcriber prefers a local Ollama speech model (`gabegoodhart/granite4.1-speech:2b`) and falls back to OpenAI when configured. Force one or the other with `--transcriber ollama` or `--transcriber openai`.
