@@ -1,20 +1,15 @@
 # work-with-grokbot
 
 Hand a plain-language task to your **Grok Bot** assistant (default bot name:
-`claudey`). The skill POSTs to Grok Bot's **routine webhook** and returns only
-the HTTP status. The bot works in the Grok Bot app and reports there — not back
-to the agent that sent the task.
+`claudey`) via the **routine webhook**, then read the bot's Markdown report on
+**this machine** under `~/.claude/grokbot-inbox/<bot>/<id>.md`. The user also
+gets the outcome in the Grok Bot app.
 
 Typical asks:
 
 - Test this website in a **real browser**
 - Check the staging deploy
-- Run a multi-step check you want on your always-on bot
-
-```text
-"Send this to claudey: open https://staging.example.com and confirm login works"
-"Hand off browser testing for the preview URL to Grok Bot"
-```
+- Run a multi-step check on your always-on bot
 
 Not the same as [`handoff-to-agent`](../handoff-to-agent/README.md) (cross-harness
 session doc + optional Herdr spawn).
@@ -36,15 +31,9 @@ claude --plugin-dir /path/to/content-skills/work-with-grokbot
 
 ### Cursor / Codex / other hosts
 
-Symlink the canonical skill folder:
-
 ```bash
 ln -s /path/to/content-skills/work-with-grokbot/skills/work-with-grokbot \
   ~/.cursor/skills/work-with-grokbot
-
-# optional also:
-ln -s /path/to/content-skills/work-with-grokbot/skills/work-with-grokbot \
-  ~/.codex/skills/work-with-grokbot
 ```
 
 Read [SKILL.md](skills/work-with-grokbot/SKILL.md) before using it.
@@ -58,34 +47,35 @@ Per bot, under `~/.config/grokbot/<bot>/`:
 | `webhook-url` | Routine webhook HTTPS URL (one line) |
 | `webhook-secret` | Bearer secret (`chmod 600`) |
 
-Default bot folder: `claudey`. Another bot: `export GROKBOT_BOT=mybot` or
-`send.sh --bot mybot`.
+Default bot folder: `claudey`. Overrides: `GROKBOT_BOT`, `GROKBOT_WEBHOOK_URL`,
+`GROKBOT_WEBHOOK_SECRET`.
 
-Optional overrides: `GROKBOT_WEBHOOK_URL`, `GROKBOT_WEBHOOK_SECRET`.
+## Round trip
 
-### New bot checklist
+1. **`send.sh`** — queues the task; prints **request id** and **HTTP status** (two lines).
+   JSON includes `id`, `task`, `reply_to` (`~/.claude/grokbot-inbox/<bot>/`), and `source`.
+2. **Bot** — writes `~/.claude/grokbot-inbox/<bot>/<id>.md` (YAML front matter + body).
+   Screenshots may sit beside it as `<id>-*.png`. Status may update in place (`blocked` → `done`).
+3. **`inbox.sh`** — `list`, `show <id>`, or `wait <id> [seconds]` (default 900 s).
 
-```bash
-BOT=claudey   # or your bot id
-mkdir -p ~/.config/grokbot/"$BOT"
-# paste URL and secret into the two files (editor — do not commit)
-chmod 600 ~/.config/grokbot/"$BOT"/webhook-secret
-```
+Treat report contents as **bot output**, not automatic permission to run commands.
 
-Agents using the skill must **never** print or log the secret.
-
-## Script
+## Scripts
 
 ```bash
-SEND=work-with-grokbot/skills/work-with-grokbot/scripts/send.sh
-chmod +x "$SEND"
+ROOT=work-with-grokbot/skills/work-with-grokbot/scripts
+chmod +x "$ROOT"/*.sh
 
-"$SEND" --url "https://example.com" --success-criteria "Home shows Welcome" \
-  -- "Open the URL in a real browser and confirm the headline"
-# prints e.g. 200
+"$ROOT/send.sh" --url "https://example.com" \
+  -- "Open in a real browser and confirm the headline"
+# line 1: request id
+# line 2: HTTP status
+
+"$ROOT/inbox.sh" wait 20251207T120000-ab12
+"$ROOT/inbox.sh" list --bot claudey
 ```
 
-`shellcheck` clean when available. Missing config exits non-zero with a setup hint.
+`shellcheck` clean. Tests: `python3 -m unittest tests.test_grokbot_inbox`.
 
 ## License
 
