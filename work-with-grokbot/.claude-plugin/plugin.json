@@ -1,0 +1,23 @@
+{
+  "name": "work-with-grokbot",
+  "description": "Hand a plain-language task to your Grok Bot assistant via a routine webhook. Fire-and-forget: results arrive in the Grok Bot app, not back to the caller.",
+  "version": "0.1.0",
+  "author": {
+    "name": "Oliver Southgate",
+    "url": "https://github.com/osouthgate"
+  },
+  "homepage": "https://github.com/osouthgate/content-skills",
+  "repository": "https://github.com/osouthgate/content-skills",
+  "license": "MIT",
+  "keywords": [
+    "grokbot",
+    "grok-bot",
+    "claudey",
+    "webhook",
+    "browser-testing",
+    "delegation",
+    "claude",
+    "codex",
+    "cursor"
+  ]
+}
