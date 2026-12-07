@@ -3,13 +3,13 @@
 Hand a plain-language task to your **Grok Bot** assistant (default bot name:
 `claudey`). Two routes:
 
-1. **Courier folder (default).** A shared `agent-courier` folder in Dropbox (or Google
+1. **Courier folder (opt-in).** A shared `agent-courier` folder in Dropbox (or Google
    Drive). One write-once file per ask and per result; claims by create-if-absent.
    Works from any machine or cloud session, and for Claude, Codex, ChatGPT and
    Grok Bot alike. Protocol:
    [references/courier.md](skills/work-with-grokbot/references/courier.md). Helper:
    `scripts/courier.py` (makes and checks the files).
-2. **Routine webhook + local inbox (fallback).** Read the bot's Markdown report on
+2. **Routine webhook + local inbox (default).** Read the bot's Markdown report on
    **this machine** under `~/.claude/grokbot-inbox/<bot>/<id>.md`.
 
 The user also gets the outcome in the Grok Bot app.
@@ -96,7 +96,7 @@ chmod +x "$ROOT"/*.sh
 "$ROOT/inbox.sh" list --bot claudey
 ```
 
-`shellcheck` clean. Tests: `python3 -m unittest tests.test_grokbot_inbox`.
+`shellcheck` clean. Tests: `python3 -m unittest tests.test_grokbot_inbox tests.test_grokbot_courier`.
 
 ## License
 

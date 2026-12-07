@@ -18,7 +18,16 @@ agent-courier/
 ```
 
 - `id` = `YYYYMMDDTHHMMSS-xxxx` (UTC time plus 4 hex digits).
-- `<agent>` = `claude`, `codex`, `chatgpt`, `grok`, or `any`. Lower case.
+- `<agent>` = `claude`, `codex`, `chatgpt`, `grok`, `cursor`, `gemini`, `opencode`, or
+  `any`. Lower case. `courier.py` refuses other names (add one to `AGENTS` in the
+  script). The Grok Bot webhook bot is called `claudey` by default; in the courier
+  it is `grok`. `--to claudey` is turned into `grok`. A watcher for Grok Bot takes
+  asks `to-grok` and `to-any`.
+- **Attachments** (screenshots, files): write-once files `results/<id>--<slug>.<ext>`
+  next to the result, linked from its Links section. The Dropbox MCP writes text
+  only, so a screenshot cannot go in through Dropbox. Put it in the Drive folder
+  (base64 upload), or say in the result that it is in the local inbox. Text
+  attachments (`.md`, `.json`, `.csv`) work in both.
 - **No file is ever edited.** State comes from where a file is and which files exist.
   (Neither Dropbox nor Drive MCP can update a file's text, and Dropbox has no
   "write if unchanged" option, so the protocol does not need one.)
@@ -33,7 +42,9 @@ agent-courier/
   ```
   `expires` is 24 hours after `created` unless the asker sets another time.
   A `by` value may carry a session suffix (`claude-a1b2`) so two sessions of one
-  agent are told apart.
+  agent are told apart. Use the same value in `by` (claim) and `from` (result), for
+  example `grok-a1b2` in both. A bare name (`grok`) is fine when only one session
+  runs. `to` always uses the bare name.
 
 ## Ask (the asker)
 
@@ -43,8 +54,9 @@ agent-courier/
    more. Tell the user the id if you stop early.
    - Dropbox: fetch the exact path. Do not list: a list can lag a few seconds.
    - Drive: there is no path fetch. Search `results/` by title `<id>.md`.
-3. Accept a result only if its `from` equals the `by` of the winning claim. If there
-   are two, take the earliest. Then move the ask from `inbox/` to `done/`, for every
+3. Accept a result only if its `from` is exactly the `by` of the winning claim,
+   suffix included (`courier.py accept --claim C --result R`). If there are two,
+   take the earliest. Then move the ask from `inbox/` to `done/`, for every
    status, also `failed` and `blocked`.
 4. A claim with no result after 2 hours is stale (a worker that died). Send a new ask
    with `--retry-of <old id>`, then close the old one. An ask nobody claims stops

@@ -18,6 +18,7 @@ EXTRA_BRANCH=""
 EXTRA_CONTEXT=""
 EXTRA_SUCCESS=""
 EXTRA_SOURCE=""
+EXTRA_REPLY_TO=""
 
 usage() {
   cat <<'EOF' >&2
@@ -34,6 +35,8 @@ Options:
   --success-criteria TEXT
                         Optional pass/fail criteria
   --source TEXT         Optional source label (default: "<hostname> <cwd>")
+  --reply-to TEXT       Where the bot writes the result (default: the local inbox path).
+                        For the courier route use: dropbox:/agent-courier/results/<id>.md
   -h, --help            Show this help
 
 Config (never commit these):
@@ -108,6 +111,11 @@ while [[ $# -gt 0 ]]; do
       EXTRA_SOURCE="$2"
       shift 2
       ;;
+    --reply-to)
+      [[ $# -ge 2 ]] || die "--reply-to requires a value"
+      EXTRA_REPLY_TO="$2"
+      shift 2
+      ;;
     -h | --help)
       usage
       exit 0
@@ -144,7 +152,7 @@ if [[ -z "$EXTRA_SOURCE" ]]; then
   EXTRA_SOURCE="$(grokbot_default_source)"
 fi
 
-REPLY_TO="$(grokbot_reply_to "$BOT")"
+REPLY_TO="${EXTRA_REPLY_TO:-$(grokbot_reply_to "$BOT")}"
 
 require_cmd curl
 require_cmd jq
