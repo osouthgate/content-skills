@@ -1,4 +1,4 @@
 interface:
   display_name: "Work with Grok Bot"
   short_description: "Hand a task to your Grok Bot assistant; results appear in the Grok Bot app"
-  default_prompt: "Use $work-with-grokbot to send this task to my Grok Bot (claudey), note the request id, wait on or read ~/.claude/grokbot-inbox/claudey/<id>.md, and tell me results (also in the Grok Bot app)."
+  default_prompt: "Use $work-with-grokbot to send this task to my Grok Bot (claudey) through the agent-relay folder in Dropbox (Drive if no Dropbox), note the id, poll results/<id>.md, and tell me results (also in the Grok Bot app). Use the webhook route only as a fallback."

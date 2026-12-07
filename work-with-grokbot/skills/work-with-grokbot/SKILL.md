@@ -1,9 +1,11 @@
 ---
 name: work-with-grokbot
 description: |
-  Hand a plain-language task to the user's Grok Bot assistant (e.g. claudey)
-  via a routine webhook, then read results from ~/.claude/grokbot-inbox/<bot>/<id>.md
-  on this machine (or inbox.sh wait). The user also sees results in the Grok Bot app.
+  Hand a plain-language task to the user's Grok Bot assistant (e.g. claudey).
+  Default route: the shared agent-relay folder in Dropbox (or Drive), which works
+  from any machine or cloud session. Fallback route: a routine webhook, then read
+  results from ~/.claude/grokbot-inbox/<bot>/<id>.md on this machine
+  (or inbox.sh wait). The user also sees results in the Grok Bot app.
   Use when asked to send something to Grok Bot, claudey, "my bot", hand off
   browser testing, check a staging deploy in a real browser, or run a task on
   the user's Grok Bot instance.
@@ -13,9 +15,37 @@ argument-hint: "[--bot NAME] <task…>"
 
 # Work with Grok Bot
 
-Queue work on one of the user's **Grok Bot** assistants, then pull the written
-report back on **this machine**. There is no HTTP callback; the bot saves a
-Markdown file locally when it finishes (or updates it as status changes).
+Queue work on one of the user's **Grok Bot** assistants, then read the written
+report. There is no HTTP callback. Two routes:
+
+| Route | When | How the report comes back |
+|-------|------|---------------------------|
+| **Relay folder** (default) | You have a Dropbox or Google Drive connector, on any machine or in the cloud | `results/<id>.md` in the shared `agent-relay` folder |
+| **Webhook + local inbox** (fallback) | No shared connector, or you run on the user's own machine with the webhook secret | `~/.claude/grokbot-inbox/<bot>/<id>.md` on that machine |
+
+Pick the relay folder first. Read [references/relay.md](references/relay.md) and
+follow it: Dropbox if you have it (atomic claims), else Drive. Use the webhook route
+only if the relay route fails, or the user asks for it. A cloud session cannot read
+`~/.claude/grokbot-inbox`, so the webhook route alone is not enough there.
+
+### Relay route in short
+
+```bash
+python3 "$SKILL_DIR/scripts/relay.py" new-ask --from claude --to grok \
+  --ask "<one clear goal and pass/fail>" --links "<PR, card number or URL>"
+# prints {"id", "path", "content"}: create that file in agent-relay/ with your connector
+```
+
+Then poll `results/<id>.md` by exact path every 60 seconds (15 minutes by default),
+read it, and move the ask to `done/`. Report the id and the folder to the user. The
+user also sees the outcome in the Grok Bot app. Never put private mail text, secrets
+or personal data in the folder.
+
+To send the webhook "doorbell" as well (so the bot wakes at once), use `send.sh` and
+add `Relay id <id>, folder agent-relay` to the task. This is optional: the bot can
+also poll the folder on its own schedule.
+
+The rest of this file describes the **webhook + local inbox** route.
 
 The user **also** sees the outcome in the **Grok Bot app**. Mention both channels.
 
@@ -149,6 +179,7 @@ On **non-2xx**: surface stderr without secrets; do not assume the task ran.
 
 ## Rules
 
+- **Relay folder first** — webhook + local inbox is the fallback.
 - **Save the id** — without it you cannot match the inbox file.
 - **Secrets stay local** — no URL/secret in repo, commits, or chat logs.
 - **Not** `handoff-to-agent` (session doc + optional Herdr spawn).
