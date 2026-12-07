@@ -1,12 +1,17 @@
 #!/usr/bin/env bash
 # send.sh — queue a task on Grok Bot via the routine webhook.
-# Prints only the HTTP status code on success. Never prints the webhook secret.
+# On success prints the request id and HTTP status (two lines). Never prints the secret.
 
 set -euo pipefail
 
-BOT="${GROKBOT_BOT:-claudey}"
+SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+# shellcheck source=_lib.sh
+source "${SCRIPT_DIR}/_lib.sh"
+
+BOT="$(grokbot_default_bot)"
 WEBHOOK_URL="${GROKBOT_WEBHOOK_URL:-}"
 WEBHOOK_SECRET="${GROKBOT_WEBHOOK_SECRET:-}"
+REQUEST_ID=""
 EXTRA_URL=""
 EXTRA_REPO=""
 EXTRA_BRANCH=""
@@ -21,13 +26,14 @@ Usage: send.sh [options] -- <task text>
 
 Options:
   --bot NAME            Bot folder under ~/.config/grokbot/ (default: claudey or GROKBOT_BOT)
+  --id ID               Request id (default: generated UTC timestamp + random hex)
   --url URL             Optional url field in the JSON body (page or deploy to check)
   --repo PATH           Optional repo field (path or owner/name)
   --branch NAME         Optional branch field
   --context TEXT        Optional free-form context for the bot
   --success-criteria TEXT
                         Optional pass/fail criteria
-  --source TEXT         Optional source label (e.g. "claude-code on host in repo")
+  --source TEXT         Optional source label (default: "<hostname> <cwd>")
   -h, --help            Show this help
 
 Config (never commit these):
@@ -35,7 +41,9 @@ Config (never commit these):
   ~/.config/grokbot/<bot>/webhook-url
   ~/.config/grokbot/<bot>/webhook-secret   (chmod 600 recommended)
 
-A 2xx HTTP status means the task was queued. The bot replies in the Grok Bot app.
+Payload always includes id, reply_to (~/.claude/grokbot-inbox/<bot>/), and source.
+On success prints two lines: request id, then HTTP status code.
+A 2xx means queued; the bot writes the report to the inbox path on this machine.
 EOF
 }
 
@@ -54,7 +62,6 @@ read_config_file() {
   if [[ ! -f "$path" ]]; then
     die "missing ${label} (expected file: ${path}). See skill setup: create ~/.config/grokbot/${BOT}/ and add webhook-url and webhook-secret (secret chmod 600)."
   fi
-  # Trim trailing newline/whitespace; do not log contents.
   tr -d '\r\n' <"$path" | sed -e 's/[[:space:]]*$//'
 }
 
@@ -64,6 +71,11 @@ while [[ $# -gt 0 ]]; do
     --bot)
       [[ $# -ge 2 ]] || die "--bot requires a value"
       BOT="$2"
+      shift 2
+      ;;
+    --id)
+      [[ $# -ge 2 ]] || die "--id requires a value"
+      REQUEST_ID="$2"
       shift 2
       ;;
     --url)
@@ -123,6 +135,17 @@ fi
 TASK="${TASK_ARGS[*]}"
 [[ -n "${TASK//[[:space:]]/}" ]] || die "task text is required"
 
+if [[ -z "$REQUEST_ID" ]]; then
+  REQUEST_ID="$(grokbot_generate_id)"
+fi
+grokbot_validate_id "$REQUEST_ID" || die "invalid --id (use filename-safe characters): ${REQUEST_ID}"
+
+if [[ -z "$EXTRA_SOURCE" ]]; then
+  EXTRA_SOURCE="$(grokbot_default_source)"
+fi
+
+REPLY_TO="$(grokbot_reply_to "$BOT")"
+
 require_cmd curl
 require_cmd jq
 
@@ -138,29 +161,31 @@ fi
 [[ -n "$WEBHOOK_URL" ]] || die "webhook URL is empty"
 [[ -n "$WEBHOOK_SECRET" ]] || die "webhook secret is empty"
 
-# Build JSON safely; optional fields only when non-empty.
 # shellcheck disable=SC2016
 BODY="$(
   jq -n \
+    --arg id "$REQUEST_ID" \
     --arg task "$TASK" \
+    --arg reply_to "$REPLY_TO" \
+    --arg source "$EXTRA_SOURCE" \
     --arg url "$EXTRA_URL" \
     --arg repo "$EXTRA_REPO" \
     --arg branch "$EXTRA_BRANCH" \
     --arg context "$EXTRA_CONTEXT" \
     --arg success_criteria "$EXTRA_SUCCESS" \
-    --arg source "$EXTRA_SOURCE" \
     '{
-      task: $task
+      id: $id,
+      task: $task,
+      reply_to: $reply_to,
+      source: $source
     }
     + (if $url != "" then {url: $url} else {} end)
     + (if $repo != "" then {repo: $repo} else {} end)
     + (if $branch != "" then {branch: $branch} else {} end)
     + (if $context != "" then {context: $context} else {} end)
-    + (if $success_criteria != "" then {success_criteria: $success_criteria} else {} end)
-    + (if $source != "" then {source: $source} else {} end)'
+    + (if $success_criteria != "" then {success_criteria: $success_criteria} else {} end)'
 )"
 
-# Write body to a temp file so the secret never appears in argv or shell traces.
 TMP_BODY="$(mktemp)"
 trap 'rm -f "$TMP_BODY"' EXIT
 printf '%s' "$BODY" >"$TMP_BODY"
@@ -174,6 +199,7 @@ HTTP_CODE="$(
 )"
 
 if [[ "$HTTP_CODE" =~ ^2 ]]; then
+  printf '%s\n' "$REQUEST_ID"
   printf '%s\n' "$HTTP_CODE"
   exit 0
 fi
