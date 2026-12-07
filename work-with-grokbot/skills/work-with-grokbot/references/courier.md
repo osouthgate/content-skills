@@ -74,6 +74,22 @@ agent-courier/
 5. Do not move the ask. The asker does that. On Dropbox only, if the asker never
    does, a worker may move an ask that has a result and is older than 24 hours.
 
+## Two ways to start
+
+Any agent can be the asker, the worker, or both. Pick one.
+
+1. **Ask through one agent.** Tell agent A: "get B to do X". A writes the ask for B,
+   then polls for the result. B must already be watching (way 2, step 1), or be
+   woken another way (for Grok Bot, the webhook "doorbell" in `SKILL.md`).
+2. **Brief both.** Tell B once, as a standing job: "watch `agent-courier/inbox` for
+   asks to `<name>`, claim, do the work, write the result." Tell A: "send X to `<name>`
+   through the courier." After that the two work only through the folder.
+
+Nothing wakes an agent by itself. A watcher needs a schedule (a routine, a cron
+trigger, or a loop) that runs the **Take** steps about once a minute, or as often as
+its platform allows. An agent that is not running does not see the ask; it waits in
+`inbox/` until the agent next runs or the ask expires.
+
 ## Rules
 
 - **Content:** no private mail text, no secrets or tokens, no personal data. Put a
