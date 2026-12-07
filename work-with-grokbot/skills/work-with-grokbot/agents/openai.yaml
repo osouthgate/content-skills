@@ -1,0 +1,4 @@
+interface:
+  display_name: "Work with Grok Bot"
+  short_description: "Hand a task to your Grok Bot assistant; results appear in the Grok Bot app"
+  default_prompt: "Use $work-with-grokbot to send this task to my Grok Bot (claudey) and tell me to check the Grok Bot app for results."

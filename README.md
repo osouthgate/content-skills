@@ -19,6 +19,7 @@ claude plugin install podcast-transcript@content-skills
 claude plugin install supergoal@content-skills
 claude plugin install autonomous-run@content-skills
 claude plugin install handoff-to-agent@content-skills
+claude plugin install work-with-grokbot@content-skills
 claude plugin install worktree-cleanup@content-skills
 claude plugin install disk-cleanup@content-skills
 claude plugin install ci-optimiser@content-skills
@@ -43,7 +44,7 @@ claude plugin install promise@promise
 
 Codex and Cursor: see [its README](https://github.com/osouthgate/promise#codex-cursor-and-other-agents).
 
-`handoff-to-agent` works on Claude, Cursor, and Codex — install via the marketplace on Claude, or symlink `handoff-to-agent/skills/handoff-to-agent` into `~/.cursor/skills/`, `~/.codex/skills/`, or `~/.agents/skills/` (see [its README](handoff-to-agent/README.md)). The other plugins are written primarily for Claude Code.
+`handoff-to-agent` and `work-with-grokbot` work on Claude, Cursor, and Codex — install via the marketplace on Claude, or symlink each plugin's `skills/<name>` folder into `~/.cursor/skills/`, `~/.codex/skills/`, or `~/.agents/skills/` (see [handoff-to-agent README](handoff-to-agent/README.md) and [work-with-grokbot README](work-with-grokbot/README.md)). The other plugins are written primarily for Claude Code.
 
 ## Plugins
 
@@ -52,6 +53,7 @@ Codex and Cursor: see [its README](https://github.com/osouthgate/promise#codex-c
 - `supergoal` - Plan and autonomously build a software task end-to-end under a single `/goal`, with retry, fix-spec recovery, per-phase memory writeback, and a final audit. Capability-aware: on Claude Code it fans independent phases out to parallel subagents and self-verifies end-to-end against any web/mobile/service surface; on Codex it runs the same plan sequentially. Cross-platform (PowerShell + POSIX helpers). Adapted for Windows from [supergoal](https://github.com/robzilla1738/supergoal) by Robert Courson (MIT; see `supergoal/NOTICE.md`).
 - `autonomous-run` - Set the operating posture for a long unattended run on Claude Code: auto permissions, dynamic-workflow subagent fan-out, `/goal` or `/loop` persistence, cloud execution, and end-to-end self-verification. Detects which levers are available and hands off cleanly. Pairs with `supergoal` (which owns planning + phase execution); `autonomous-run` owns whether the session can run for hours without a human.
 - `handoff-to-agent` - Hand a session to another agent harness (`cursor`/`agent`, `claude`, `codex`, `agy`). Writes a self-contained handoff doc, prints a paste-ready first-move prompt, then asks before spawning the target in Herdr. See [`handoff-to-agent/README.md`](handoff-to-agent/README.md).
+- `work-with-grokbot` - Hand a task to your Grok Bot assistant (default `claudey`) via a routine webhook. Fire-and-forget: a 2xx means queued; the bot reports in the Grok Bot app. Local webhook URL and secret live under `~/.config/grokbot/`. See [`work-with-grokbot/README.md`](work-with-grokbot/README.md).
 - `worktree-cleanup` - Review Git worktree sizes and integration evidence, then remove a reviewed selection. Also carries lifecycle prevention (one parent for new checkouts, end-of-task teardown, weekly report cadence). Keeps branches, unfinished work, protected ignored files and locked checkouts. Script and skill work on Claude, Codex and Cursor. See [`worktree-cleanup/README.md`](worktree-cleanup/README.md).
 - `disk-cleanup` - Review disk and Docker usage; prepare approved clean-up plans for build cache, individual stopped containers/unused images and download caches. Docker volumes and saved application data remain protected. Script and skill work on Claude, Codex and Cursor. See [`disk-cleanup/README.md`](disk-cleanup/README.md).
 - `ci-optimiser` - Measure GitHub Actions time with a run ledger (commit, PR, wall, queue, job and step times), find the biggest cost and the commit where a job changed speed, scan workflows for slow patterns, and make CI faster one measured change at a time. Never drops required checks, tests or security scans. Node 22.18+, no packages. See [`ci-optimiser/README.md`](ci-optimiser/README.md).
