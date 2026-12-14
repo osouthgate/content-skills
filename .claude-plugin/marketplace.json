@@ -100,6 +100,11 @@
       "description": "Improve one target against one number, with no person in the loop: one hypothesis per round, keep a commit only if the metric gets strictly better, reset it if not. A locked grader, held-out cases and stop rules guard against cheating and overfitting."
     },
     {
+      "name": "fishing",
+      "source": "./fishing",
+      "description": "Plan and write outreach as fishing: pick the water, bait the hook, set the hook, reel in, land the catch. For sales prospecting, cold email, LinkedIn openers, follow-ups and recruiter outreach."
+    },
+    {
       "name": "doc-diet",
       "source": "./doc-diet",
       "description": "Walk a repo's docs one by one and clean them up: find weak, stale, overlapping and duplicated docs, give each fact one home, protect text a person owns, and cut in small steps with before and after numbers."

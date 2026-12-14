@@ -1,0 +1,4 @@
+interface:
+  display_name: "Fishing"
+  short_description: "Outreach as fishing: water, bait, hook, reel, land"
+  default_prompt: "Use $fishing to plan and write outreach to this person. Ask what is missing, then give a hook, a first message and two follow-ups."
