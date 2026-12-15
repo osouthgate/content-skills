@@ -1,0 +1,4 @@
+interface:
+  display_name: "Agent ready"
+  short_description: "Audit then improve a repo so agents can ship without babysitting: pyramid of checks, grounded report, one PR per slice"
+  default_prompt: "Use $agent-ready to audit this repository for agent readiness (Phase 1 only unless I already approved slices)."

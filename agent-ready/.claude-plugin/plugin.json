@@ -1,0 +1,22 @@
+{
+  "name": "agent-ready",
+  "description": "Audit a repository and then execute approved slices so coding agents can ship high-quality work without a human on every attempt.",
+  "version": "0.1.0",
+  "author": {
+    "name": "Oliver Southgate",
+    "url": "https://github.com/osouthgate"
+  },
+  "homepage": "https://github.com/osouthgate/content-skills",
+  "repository": "https://github.com/osouthgate/content-skills",
+  "license": "MIT",
+  "keywords": [
+    "agents",
+    "ci",
+    "lint",
+    "repository",
+    "audit",
+    "claude",
+    "codex",
+    "cursor"
+  ]
+}
