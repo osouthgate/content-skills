@@ -34,7 +34,8 @@ checked". Write that.
    is not proof. Count what the check looked at. Zero is a failure. See the
    check fail once. For a fact, a number or a quote, find it in the source
    again. For a fault, give the cause and how you know it. If you only removed
-   the error, say so. Deeper: `can-it-fail`, `5-whys`.
+   the error, say so. A mistake caught twice should become a mechanical check:
+   `agent-ready`. Deeper: `can-it-fail`, `5-whys`.
 4. **Scope.** Did I change only what the request needs? List each extra, then
    remove it or tell the user. List each part of the request that is not done.
 5. **Open points.** What did I assume? What did I not check? Where am I not

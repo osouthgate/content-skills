@@ -1,0 +1,159 @@
+---
+name: agent-ready
+description: Make a repository agent-ready so coding agents can ship high-quality work without a human on every attempt. Phase 1 is a grounded read-only audit across memory, hands-and-eyes, safe parallelism, the rulebook and one small feedback loop; Phase 2 executes only user-approved slices, one PR each. Use for "make this repo agent-ready", "agents keep messing up here", "harden the repo for agents", "move rules into CI", or "audit agent instructions". Not for trimming tests (use test-diet). Not for docs (use doc-diet). Not for deleting code (use subtract). Not for CI time (use ci-optimiser). Not for a single task before you say done (use check-my-work).
+when_to_use: The user wants the whole repository easier for agents to work in, with checks pushed up the pyramid before prose. Default to Phase 1 only; run Phase 2 only after the user names approved slices.
+argument-hint: "[repo path; optional: recent mistake summary]"
+---
+
+# Agent ready
+
+One job: make a repository a place where coding agents can reliably ship
+high-quality work without a human babysitting every attempt. Push recurring
+guidance up the **inverted pyramid of constraints** (strong at the base, weak at
+the top):
+
+1. **Architecture and APIs** — boundaries, public surfaces, invariants agents
+   must not break.
+2. **Types, lints and CI gates** — mechanical checks that fail before merge.
+3. **Agent rules and skills** — prose only for judgment the checks cannot hold.
+4. **Review comments** — the thinnest layer; patterns here should move down over
+   time.
+
+**Rule:** a mistake caught twice becomes a check. Promote it to level 2 (or 1 if
+it is structural), then shrink the prose that repeated it to a pointer.
+
+## Modes
+
+- **Phase 1 (default):** read-only audit. Cite real paths, counts and examples.
+  End with a short prioritized task list. Recommend one slice. **Stop** and wait
+  for the user to pick slices. Do not change the repo.
+- **Phase 2:** execute only the slices the user approved. One small PR per slice.
+
+Before Phase 1, gather **recent agent mistakes** from the last 1–2 weeks:
+reverts, fixup commits, review must-fix themes and recurring CI failure classes.
+The user may paste a summary; otherwise search git history, merged PRs and
+CI logs. This is the highest-signal input. Feed it into every section below.
+
+## Phase 1 — Grounded audit
+
+Work on a clean view of the repo (`git status` clean, or note what is dirty).
+Write findings in `<scratch>` outside the repo if you need working notes. Never
+put private agent session links, secrets, hostnames or personal data in reports,
+PRs or commits. Strip platform auto-added PR footers from anything you publish.
+
+### 1. Codebase as memory
+
+- Count suppressions and escape hatches: `eslint-disable`, `typecheck-ignore`,
+  `@ts-expect-error` with no ticket, `pragma`, broad `except`, `TODO(agent)`.
+- Name **viral anti-patterns**: one bad example copied in many files; cite the
+  earliest file in `git log` if you can.
+- Trace **recent mistakes** (from the 1–2 week feed) to a root example in the
+  tree: file, line, and why the next agent will repeat it.
+- List **foundational cleanups** that shrink what an agent must remember (one
+  module boundary, one public API, one config source of truth).
+
+### 2. Hands and eyes
+
+- Where can an agent **not** run the software or **not** see the result (missing
+  scripts, no dev server, no fixture, heavy manual steps, UI with no driver)?
+- For one **high-churn feature** the recent mistakes touch, propose **one
+  concrete verification path**: a small driver CLI (or script) plus a **feature
+  map** (which command exercises which behaviour). Cite real paths; do not invent
+  commands that are not in the repo unless you mark them as proposals only.
+
+### 3. Safe parallelism
+
+- Isolated environments: worktrees, containers, env files, conflicting ports or
+  shared databases.
+- **Cold-start / boot time** from a fresh checkout (document what you measured or
+  what blocks measurement).
+- **Flaky tests** and race-prone checks; tie them to CI job names when known.
+
+### 4. Prune the rulebook
+
+- Map each agent-instruction file (`AGENTS.md`, `CLAUDE.md`, `.cursor/rules`,
+  `skills/`, `CONTRIBUTING.md` agent sections, etc.): path, size, what it tries
+  to enforce.
+- For each **mechanical** rule (format, import order, forbidden API, required
+  test command), say whether a lint or CI job already enforces it. If not,
+  propose promoting it to level 2.
+- Keep prose for **judgment only** (trade-offs, product taste, when to ask).
+- Propose **1–3 ablation tests**: remove or violate one rule and show the check
+  fails. Route proof that a check can fail to `can-it-fail`.
+
+### 5. One small high-trust feedback loop
+
+- Name one loop that is already short: edit → local check → CI → merge.
+- Say what breaks it (slow CI, missing required check, review without CI at
+  head). If the **CI provider cannot run** (budget, quota, disabled workflow),
+  report that as a **blocker**. Local runs are evidence for review, not a
+  substitute for the merge gate.
+
+## Phase 1 — Report template
+
+```markdown
+## Recent mistakes (1–2 weeks)
+- [theme]: [evidence: revert/PR/CI class], traced to [path:line]
+
+## 1. Codebase as memory
+- Suppressions: [counts by kind, top paths]
+- Viral pattern: [name] — root [path], [N] copies
+- Foundational cleanup: …
+
+## 2. Hands and eyes
+- Gaps: …
+- High-churn feature: [name]
+- Verification path: `[command]` + feature map (bullet list)
+
+## 3. Safe parallelism
+- …
+
+## 4. Prune the rulebook
+| File | Lines | Mechanical → lint/CI? | Judgment only |
+| …
+
+## 5. Feedback loop
+- …
+- CI blocker (if any): …
+
+## Prioritized slices (top 3–5)
+| # | Task | Pyramid level | Evidence when done | Size | Leverage /10 |
+| 1 | … | 2 | e.g. lint job X fails on violation Y | M | 8 |
+…
+
+**Recommended:** #N because …
+
+**Stopped for your pick.** Name the slice numbers for Phase 2.
+```
+
+## Phase 2 — Execute approved slices only
+
+Run only what the user approved. For each slice:
+
+1. **State the evidence artifact** before the fix (command output, count, link to
+   failing job class — no private URLs).
+2. **Prefer mechanical checks over prose.** When you add a lint or CI gate, fix
+   every existing violation and enforce it in CI with **no suppression dodges**.
+   Shrink replaced prose to a one-line pointer to the check.
+3. **Cold-start test** any new tooling from a fresh checkout (or document why that
+   is impossible here).
+4. **One small PR per slice.** Title and body: no session links, secrets or
+   auto-added agent footers.
+5. **Review by an independent reviewer**, not the author, before merge.
+6. **Merge only when CI is green at the exact reviewed head.** If CI cannot run,
+   stop and report the blocker; do not merge on local-only evidence.
+
+Before you report Phase 2 done for a slice, run `check-my-work`. When you add
+or tighten a check, run `can-it-fail` on it.
+
+## Route to siblings
+
+| You want to | Use |
+|---|---|
+| Prove a new check can fail | `can-it-fail` |
+| Cut weak or bloated tests | `test-diet` |
+| Prune agent-facing docs | `doc-diet` |
+| Delete code with same behaviour | `subtract` |
+| Faster CI | `ci-optimiser` |
+| Root cause of one fault | `5-whys` |
+| Self-check before you say done | `check-my-work` |
