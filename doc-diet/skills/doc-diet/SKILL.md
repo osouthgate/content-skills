@@ -1,6 +1,6 @@
 ---
 name: doc-diet
-description: Walk a repo's docs one by one and make them smaller and clearer. Find weak, stale, overlapping and repeated docs, give each fact one home, protect text that a person owns, and cut in small steps with before and after numbers. Use for "clean up the docs", "docs are a mess", "too many docs", "duplicate docs", "merge these docs", "which docs are stale", or "doc audit". Not for writing new docs. Not for code (use subtract). Not for tests (use test-diet). Not for the root cause of a fault (use 5-whys).
+description: Audit repository documentation for stale instructions, duplication and unclear ownership. Check prerequisites, limits and control names against the product. Trim docs in measured steps while protecting decisions. Use for documentation audits, accuracy checks and clean-ups. For a single copy edit, edit the text directly.
 when_to_use: The user wants fewer, shorter, truer docs in a repo or a folder, with nothing important lost and a measured result. For one doc that reads badly, just edit it. For code, use subtract. For tests, use test-diet.
 argument-hint: "[folder or file]"
 ---
@@ -57,7 +57,7 @@ folder. Below, `SKILL` means that folder.
    docs, empty sections, to-do markers and very long blocks. It counts
    protected text but never offers it as a cut or a weak spot. Text that many
    docs share is listed as template text, not as a cut. It needs Python 3.9
-   or later. It changes no file. Each row is a place to look, not a verdict.
+   or later. It changes no file. A clean scan checks structure only.
 4. **Make a draft doc map and the reader batches.** The JSON has each doc's
    title, outline and status. Write one row per doc: path, role, one-line
    purpose. Roles are in [references/checklist.md](references/checklist.md).
@@ -70,11 +70,11 @@ folder. Below, `SKILL` means that folder.
    writes one findings file per batch in the scratch folder: one entry per doc
    and, for each finding, the doc and lines, the weakness code, a quote as
    evidence, the proposed action, the risk, and whether the lines are
-   protected. A finding with no evidence is a guess. Mark it as one. Check
-   each claim about code or about another doc against that code or that doc.
-   Before you go on, check that the entries equal the scanner's doc count. If
-   a batch is missing or short, run it again. Use a mid-size model or better
-   for readers. A reader must judge what is protected and check claims.
+   protected. Use the [instruction check](references/checklist.md#check-that-the-instructions-work)
+   even when the scanner found nothing. Before you go on, match the entries to
+   the scanner's doc paths and check that each has an instruction check or a
+   reason it needs none. Return incomplete entries to their reader. Use a
+   mid-size model or better for readers.
 6. **Settle the structure.** Collate the topic lines from all batches. One
    reader cannot see a topic that two batches both cover. Group the findings
    by topic. For each fact that lives in more than one place, choose one home:
@@ -128,7 +128,8 @@ folder. Below, `SKILL` means that folder.
     each changed doc. Can a new reader find the answer in one place? Does
     anything now disagree with another doc? Did a fact, a decision or a reason
     go? If the answer to the third is yes, put it back. If the change did not
-    help any reader, revert it.
+    help any reader, revert it. Recheck any instruction the cut changes and
+    confirm its prerequisites and expected result still hold.
 11. **Measure again.** Before each PR, run the scanner with the same flags:
 
     ```bash
@@ -168,8 +169,9 @@ folder. Below, `SKILL` means that folder.
 - **Protected, not touched:** blocks that look weak, and the note you added.
 - **Needs a person:** each open decision, with options and a recommendation.
 - **Reported, not fixed:** W1, W2, W5, W10 and W12 findings.
-- **Proof:** the doc checks you ran and their result.
-- **Not checked:** claims about code that you could not verify.
+- **Proof:** factual evidence and doc check results.
+- **Unverified claims:** each location, what you could not establish, and why,
+  even when the scanner and doc checks pass.
 
 The weakness list, the doc roles and the cut order:
 [references/checklist.md](references/checklist.md). Briefs for reader,

@@ -59,11 +59,28 @@ one), and `--protect GLOB` to protect whole docs. Pass
 `--exclude GLOB` for generated, vendored or tool-read docs. Text that appears
 in more than 8 docs (`--template-docs`) is listed as template text, not as a
 cut. The scanner counts protected text but never offers it as a cut.
-Each row is a place to look. Read the doc before you cut. Known limits:
+A clean scan checks structure only. The reader checks instructions against
+the product and reports unverified claims separately. Known scanner limits:
 Setext headings (`===` underlines) are not read, and a link inside raw HTML is
 not checked.
 
-Tests for the scanner: `python3 -m unittest discover -s doc-diet/skills/doc-diet/tests`.
+Tests: `python3 -m unittest discover -s doc-diet/skills/doc-diet/tests`.
+
+## Try an instruction audit
+
+Copy the [fictional shelf guide](skills/doc-diet/tests/fixtures/shelf/README.md)
+and its sibling `shelf.py` into a disposable folder outside the repository. Give
+the reader those two files and this request:
+
+> Use Doc Diet to audit this guide. Review only these two files, without Git
+> or edits. You may inspect the code or run it here with fictional inputs and
+> no network.
+
+The tests establish the fixture's behaviour and confirm its structural scan is
+clean. Check the reader's report for evidence of the missing profile, the
+12-character minimum and the **Open shelf** control. Report the stale label
+in the protected training note without editing it. Mark the kiosk claim
+unverified.
 
 ## Install
 
@@ -74,12 +91,17 @@ claude plugin marketplace add osouthgate/content-skills
 claude plugin install doc-diet@content-skills
 ```
 
-### Cursor / Codex / other hosts
+### Codex or Cursor
 
-```bash
-ln -s /path/to/content-skills/doc-diet/skills/doc-diet \
-  ~/.cursor/skills/doc-diet
+From the repository root, link the skill into the host’s skills folder.
+For Cursor, replace `~/.codex` with `~/.cursor`.
+
+```sh
+mkdir -p ~/.codex/skills
+ln -s "$PWD/doc-diet/skills/doc-diet" ~/.codex/skills/
 ```
+
+Check that `doc-diet` appears in a fresh session before relying on it.
 
 ## Licence
 

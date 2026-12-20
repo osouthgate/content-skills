@@ -1,8 +1,6 @@
 # Performance: how to find it, prove it, fix it
 
-Read this after the scanner has run (SKILL.md, step 3). Each section says how
-to find a problem, how to measure it, and how to fix it. Fix the cause that
-costs most first.
+Use this for the baseline and to investigate hot paths after the scan.
 
 ## 0. Measure before you touch anything
 
@@ -25,8 +23,30 @@ Rules for a fair number:
   where wall time is noisy. A test that asserts "this endpoint runs at most 3
   queries" stays useful for ever.
 
-A query counter is a small wrapper around the database handle. Add it in the
-test set-up, not in production code.
+### Check whether reads grow with a page
+
+1. Call the same entry point with a small page and a representative large
+   page. Use the same fixture, caller, filters and options. Include a mix of
+   rows that takes the important branches, such as metadata from multiple
+   accounts. Confirm how many rows each call returned.
+2. Scope the counter to one request in a test. Inject it at the database or
+   store boundary so reads from helpers, serializers and lazy relations
+   count too. Use isolated fixture data, reset or take the difference for
+   each request, and keep only counts or fixed operation names. Label the
+   numbers as store calls if the counter wraps a store facade. One store call
+   can issue several SQL statements.
+3. Compare the two counts before and after the change. Account for deliberate
+   batch chunks. If reads grow with every row, follow the render or mapping
+   loop through each helper to find the repeated work. A text scan can miss
+   the call when the loop contains only a helper name.
+4. Fetch the shared data once per request or batch the needed keys. Check
+   that rows, order and values still match. Repeat the request after a data or
+   setting change. For user-scoped data, also make requests as two callers
+   with overlapping item IDs and verify each sees its own values.
+
+The [offline example](../tests/test_page_reads.py) compares 1 and 200 rows
+with the same in-memory database. The helper hides two reads per row. The
+fix takes three reads at either size and reads fresh data on the next request.
 
 ## 1. Database access (usually the biggest cost)
 

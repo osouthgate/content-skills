@@ -1,7 +1,7 @@
 {
   "name": "doc-diet",
-  "description": "Walk a repo's docs one by one and make them smaller and clearer: find weak, stale, overlapping and duplicated docs, decide one home for each fact, and cut in small steps with before and after numbers.",
-  "version": "0.1.0",
+  "description": "Audit and trim documentation. Check setup steps against the product, flag unverified claims, protect decisions and measure each cut.",
+  "version": "0.2.0",
   "author": {
     "name": "Oliver Southgate",
     "url": "https://github.com/osouthgate"

@@ -6,7 +6,7 @@
   },
   "metadata": {
     "description": "Content and workflow plugins for Claude Code: transcripts, autonomous planning, session handoff, Grok Bot task delegation, worktree clean-up, disk/Docker clean-up, CI optimisation, Five Whys, code subtraction, test trimming, doc clean-up, agent-ready repository hardening, code optimisation (speed, caching, OWASP), vacuous-pass checks, exact quality terms, a self-check and a metric ratchet loop.",
-    "version": "0.13.0"
+    "version": "0.14.0"
   },
   "plugins": [
     {
@@ -92,12 +92,12 @@
     {
       "name": "agent-ready",
       "source": "./agent-ready",
-      "description": "Make a repository agent-ready: grounded audit and approved slices that push recurring agent guidance into architecture, lints and CI before prose. A mistake caught twice becomes a check."
+      "description": "Check whether a new agent can find the code and test a change. Compare documented tools with what is available and improve the repo in approved steps."
     },
     {
       "name": "code-optimiser",
       "source": "./code-optimiser",
-      "description": "Make code faster, correctly cached and safer, by measurement: a scanner finds N+1 queries, unbounded caches and OWASP Top 10:2025 signals; each finding is ranked, proved, fixed one at a time and measured again."
+      "description": "Investigate slow code, caching and OWASP signals. Trace data access through helpers, compare work at two sizes and verify the result after each fix."
     },
     {
       "name": "ratchet-loop",
@@ -112,7 +112,7 @@
     {
       "name": "doc-diet",
       "source": "./doc-diet",
-      "description": "Walk a repo's docs one by one and clean them up: find weak, stale, overlapping and duplicated docs, give each fact one home, protect text a person owns, and cut in small steps with before and after numbers."
+      "description": "Audit and trim documentation. Check setup steps against the product, flag unverified claims, protect decisions and measure each cut."
     }
   ]
 }

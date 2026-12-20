@@ -1,0 +1,17 @@
+{
+  "configured": {
+    "queue-browser": true,
+    "page-snapshot": true,
+    "remote-watch": true
+  },
+  "session_inventory": {
+    "local_skills_and_tools": {
+      "complete": true,
+      "available": ["page-snapshot"]
+    },
+    "remote_services": {
+      "complete": false,
+      "available": []
+    }
+  }
+}
