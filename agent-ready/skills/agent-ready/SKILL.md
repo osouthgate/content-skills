@@ -1,6 +1,6 @@
 ---
 name: agent-ready
-description: Make a repository agent-ready so coding agents can ship high-quality work without a human on every attempt. Phase 1 is a grounded read-only audit across memory, hands-and-eyes, safe parallelism, the rulebook and one small feedback loop; Phase 2 executes only user-approved slices, one PR each. Use for "make this repo agent-ready", "agents keep messing up here", "harden the repo for agents", "move rules into CI", or "audit agent instructions". Not for trimming tests (use test-diet). Not for docs (use doc-diet). Not for deleting code (use subtract). Not for CI time (use ci-optimiser). Not for a single task before you say done (use check-my-work).
+description: Audit whether coding agents can find, run and verify a change from plain words. Check tool availability, agent instructions, code boundaries, safe parallel work and CI feedback. Use for repository readiness, agent visibility or recurring agent mistakes. Start read-only and implement only approved changes.
 when_to_use: The user wants the whole repository easier for agents to work in, with checks pushed up the pyramid before prose. Default to Phase 1 only; run Phase 2 only after the user names approved slices.
 argument-hint: "[repo path; optional: recent mistake summary]"
 ---
@@ -33,6 +33,7 @@ Before Phase 1, gather **recent agent mistakes** from the last 1–2 weeks:
 reverts, fixup commits, review must-fix themes and recurring CI failure classes.
 The user may paste a summary; otherwise search git history, merged PRs and
 CI logs. This is the highest-signal input. Feed it into every section below.
+When a source is inaccessible, say so and continue with the examples you have.
 
 ## Phase 1 — Grounded audit
 
@@ -56,17 +57,27 @@ PRs or commits. Strip platform auto-added PR footers from anything you publish.
 
 - Where can an agent **not** run the software or **not** see the result (missing
   scripts, no dev server, no fixture, heavy manual steps, UI with no driver)?
-- For one **high-churn feature** the recent mistakes touch, propose **one
-  concrete verification path**: a small driver CLI (or script) plus a **feature
-  map** (which command exercises which behaviour). Cite real paths; do not invent
-  commands that are not in the repo unless you mark them as proposals only.
+- Pick a recurring fault or a frequently changed feature. In a fresh session or
+  on first navigation, start from plain words without file or test names.
+  Time two milestones from that point. Find the owning file by following the
+  entry point, then exercise the behaviour. Cite any misleading map entry.
+  Use an existing check or an authorised scratch test outside the checkout.
+  Record the command, both times and the observed result, or what blocked each.
+  For a fault, count only a failure at the expected assertion as a reproduction.
+  If it already works, say so. Never change the checkout to force a failure.
+- For the tools and skills on that path, compare what the repo **documents**,
+  what config **enables**, what this session **exposes** and what a safe probe
+  **proved**. Use **missing** when a check establishes absence, **cannot tell**
+  when the evidence or inventory is inaccessible, and **available, unverified**
+  when the capability is present but unexercised. Cite the source for each.
+  Report gaps before proposing an install, config change or substitute.
 
 ### 3. Safe parallelism
 
 - Isolated environments: worktrees, containers, env files, conflicting ports or
   shared databases.
-- **Cold-start / boot time** from a fresh checkout (document what you measured or
-  what blocks measurement).
+- Dependency setup and boot time from a fresh checkout. Record these separately
+  from the time to find and test the behaviour.
 - **Flaky tests** and race-prone checks; tie them to CI job names when known.
 
 ### 4. Prune the rulebook
@@ -101,9 +112,10 @@ PRs or commits. Strip platform auto-added PR footers from anything you publish.
 - Foundational cleanup: …
 
 ## 2. Hands and eyes
-- Gaps: …
-- High-churn feature: [name]
-- Verification path: `[command]` + feature map (bullet list)
+- Cold-start request: [plain words]
+- Owning file: [path and entry point, elapsed time or blocker]
+- Regression: [command, expected failure, observed assertion, elapsed time or blocker]
+- Tool or skill: [documented | enabled | available | verified, with evidence]
 
 ## 3. Safe parallelism
 - …

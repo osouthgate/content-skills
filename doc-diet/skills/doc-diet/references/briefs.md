@@ -20,15 +20,17 @@ Put the text that must not change (step 2 of the skill) and the style rules in e
 > For each doc, write one entry:
 > - `path`, `role`, one-line purpose, owner or status if stated;
 > - `topics`: the facts and decisions it is the home of;
+> - `checks`: evidence and outcomes from the
+>   [instruction check](checklist.md#check-that-the-instructions-work), or why
+>   no checks apply;
 > - `findings`: each with weakness code (W1 to W15 from references/checklist.md),
 >   the line numbers, a quote of the evidence, the proposed action, the risk
 >   (low, medium, high) and whether the lines are protected;
 > - `keep`: what in this doc must survive any cut (decisions, reasons, open
 >   questions, cited numbers).
 >
-> Check each claim about code or about another doc by opening that file. Mark a
-> claim you could not check as unchecked. Do not fix anything. Do not invent
-> facts. Return JSON, one object per doc.
+> Keep unverified claims visible even when there are no findings. Do not fix
+> anything. Return JSON, one object per doc.
 
 ## Cutter (one PR)
 
@@ -56,6 +58,9 @@ Put the text that must not change (step 2 of the skill) and the style rules in e
 > 3. Did the change touch protected text? Compare the bytes.
 > 4. Do two docs now disagree?
 > 5. Is the reader better off? Say for whom.
+> 6. Can the reader still follow an affected procedure from its prerequisites
+>    through to the stated result? Check against the current behaviour.
 >
 > Return a list of problems, each with the file, the lines and the evidence.
+> List unverified claims separately.
 > Say "none found" only after you have searched for each item above.

@@ -52,7 +52,11 @@ left out of the performance rules.
 Each row is a place to look, not a verdict. The scanner matches text. It does
 not follow data or run code. Read the code before you act.
 
-Tests for the scanner: `python3 -m unittest discover -s code-optimiser/skills/code-optimiser/tests`.
+Run the scanner tests and the offline page-read example with:
+
+```sh
+python3 -m unittest discover -s code-optimiser/skills/code-optimiser/tests
+```
 
 ## Install
 
@@ -63,12 +67,17 @@ claude plugin marketplace add osouthgate/content-skills
 claude plugin install code-optimiser@content-skills
 ```
 
-### Cursor / Codex / other hosts
+### Codex or Cursor
 
-```bash
-ln -s /path/to/content-skills/code-optimiser/skills/code-optimiser \
-  ~/.cursor/skills/code-optimiser
+From the repository root, link the skill into the host’s skills folder.
+For Cursor, replace `~/.codex` with `~/.cursor`.
+
+```sh
+mkdir -p ~/.codex/skills
+ln -s "$PWD/code-optimiser/skills/code-optimiser" ~/.codex/skills/
 ```
+
+Check that `code-optimiser` appears in a fresh session before relying on it.
 
 ## Licence
 

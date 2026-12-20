@@ -1,7 +1,7 @@
 {
   "name": "agent-ready",
-  "description": "Audit a repository and then execute approved slices so coding agents can ship high-quality work without a human on every attempt.",
-  "version": "0.1.0",
+  "description": "Check whether a new agent can find the code and test a change. Compare documented tools with what is available and improve the repo in approved steps.",
+  "version": "0.2.0",
   "author": {
     "name": "Oliver Southgate",
     "url": "https://github.com/osouthgate"

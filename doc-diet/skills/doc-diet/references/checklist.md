@@ -26,7 +26,7 @@ them. Do not fix them unasked.
 |---|---|---|
 | W1 | No clear purpose | You cannot say in one line who reads it and why |
 | W2 | Mixed roles | A plan, a how-to and a log in one doc |
-| W3 | Stale | Names a file, flag, command, number or behaviour that no longer exists. Check it against the code. |
+| W3 | Stale or wrong | A wrong limit, missing prerequisite, obsolete control, or instruction that fails on the stated route. |
 | W4 | Contradicts another doc | Two docs give different answers. Say which is right, with evidence, or ask. |
 | W5 | Vague or unverifiable | "Fast", "robust", "soon", "should work". No number, no check. |
 | W6 | History in the body | "In v1 we...", "this used to...", a changelog told as prose. The record is in git. |
@@ -42,6 +42,30 @@ them. Do not fix them unasked.
 
 W13 and W14 are the structure findings. For these, the question is where the
 fact should live, not which copy to delete.
+
+## Check that the instructions work
+
+Follow each in-scope guide from its stated starting conditions to its expected
+result. Check the steps, prerequisites, limits and control names that determine
+whether the reader can succeed. Check other factual claims against their sources.
+Use the current command entry point, the setting or validation it uses, or the
+actual control in the relevant screen and state. A matching heading, link or
+second guide cannot establish what the product does.
+
+Use code or a rendered control when it settles the claim. If execution is
+needed, inspect the command first and run it only if authorised, in an isolated
+workspace with fictional data. Never run a live write, spend money or use real
+credentials to check a guide.
+
+Record the doc lines, expected result, and one of these outcomes for each check:
+
+- **Verified:** cite the code and configuration that enforce it, or the run and
+  its observed result. Record any conditions the evidence depends on.
+- **Contradicted:** cite the actual behaviour and name what the guide gets wrong.
+- **Unverified:** record what evidence is missing or why the check could not run.
+  Keep this visible in the final report. Leave the claim unchanged.
+
+Report wrong protected text with its evidence. Keep the text as it is.
 
 ## Choosing the one home
 

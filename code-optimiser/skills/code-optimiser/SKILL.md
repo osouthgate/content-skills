@@ -1,6 +1,6 @@
 ---
 name: code-optimiser
-description: Find and fix slow, badly cached and insecure code, by measurement. A scanner finds database calls in loops, unbounded caches, caches with no user in the key, and OWASP Top 10:2025 signals. The skill then ranks each finding, proves it with a test or a number, fixes one at a time, and measures again. Use for "optimise this code", "why is this code slow", "add caching to this code", "N+1", "OWASP check of this folder", "harden this app". Not for CI run time or CI caches (use ci-optimiser). Not for a slow test suite (test-diet trims tests; ci-optimiser times CI). Not for removing code (use subtract). Not for the root cause of one fault (use 5-whys). Not for a review of one diff (use security-review or code-review).
+description: Find and fix slow code, repeated reads, cache errors and OWASP Top 10:2025 signals. Use for application performance, N+1 queries, cache correctness or security hardening. Measure small and large inputs, follow helpers and verify each fix. Use ci-optimiser for CI speed and subtract for code size.
 when_to_use: The user wants a code area faster, cheaper to run, cached correctly or checked against the OWASP Top 10, with the same behaviour. For a review of one diff for bugs, use the built-in code-review or security-review skill. For slow CI, use ci-optimiser. For less code, use subtract. For fewer tests, use test-diet. For LLM prompt caching, use the claude-api skill.
 argument-hint: "[folder, file or branch] [--only perf|cache|security]"
 ---
@@ -59,7 +59,9 @@ injection, `pull_request_target`). `ci-optimiser` owns their *speed*.
    keep the scanner counts. The lens order still holds.) A claim of "faster" needs a number from before. Pick
    the cheapest measure that fits the area, and record it:
    - request or job time (p50 and p95), from a timing script or the test suite;
-   - **query count** per operation (wrap the database handle with a counter);
+   - **query count** per operation (wrap the database handle with a counter).
+     On a hot paged or batched path, compare a small input with a
+     representative large one. Measure even when the scanner is quiet.
    - `EXPLAIN` or `EXPLAIN QUERY PLAN` for each query you may change;
    - memory after a run of the work (heap size, resident size);
    - bundle size, for front-end code.
@@ -90,8 +92,9 @@ injection, `pull_request_target`). `ci-optimiser` owns their *speed*.
    installed and the network is allowed. Never run `audit fix`. Upgrade one
    package per commit, and run the checks after each. Say which tools you
    could not run.
-5. **Confirm each finding by reading the code.** For each signal, open the
-   file. Answer three questions:
+5. **Confirm each finding by reading the code.** Follow the work in each row
+   through helpers, serializers and ORM properties to the data reads. For
+   each signal or count that grows with the page, answer three questions:
    - Is it real? (A match in a comment, a test helper or a one-off script is
      not.)
    - Who can reach it? (Anyone on the internet, a signed-in user, only the
@@ -114,8 +117,9 @@ injection, `pull_request_target`). `ci-optimiser` owns their *speed*.
      server, never at a real internal or cloud metadata address. Fix the code.
      The test passes. Keep the test.
    - Performance: show the number before (time, query count, plan). Fix the
-     code. Show the number after. A change that does not move the number is
-     reverted.
+     code and repeat the same measures. For shared reads, check that each
+     request still returns current, caller-scoped results. A change that
+     does not move the number is reverted.
    - Caching: follow the rules in
      [references/caching.md](references/caching.md). Every new cache ships
      with a stale-read test and a cross-user test.

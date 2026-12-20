@@ -5,6 +5,8 @@ ship high-quality work without a human on every attempt.
 
 Phase 1 is a read-only audit (memory, hands-and-eyes, safe parallelism, the
 rulebook, one feedback loop) fed by the last 1–2 weeks of concrete agent mistakes.
+It times how long an agent takes to find the owning code and test a behaviour.
+It checks which tools the current session can actually use.
 Phase 2 executes only the slices you approve, one PR each, with checks pushed up
 the pyramid before prose.
 
@@ -13,6 +15,9 @@ the pyramid before prose.
 ```
 
 **Rule:** a mistake caught twice becomes a check.
+
+Run the [offline cold-start trial](evals/cold-start/README.md) to evaluate the
+audit on a fictional checkout.
 
 Adapted from a prompt shared by [Eric Zakariasson](https://x.com/ericzakariasson/status/2132605256504955043).
 
@@ -44,9 +49,14 @@ claude plugin marketplace add osouthgate/content-skills
 claude plugin install agent-ready@content-skills
 ```
 
-### Cursor / Codex / other hosts
+### Codex or Cursor
 
-```bash
-ln -s /path/to/content-skills/agent-ready/skills/agent-ready \
-  ~/.cursor/skills/agent-ready
+From the repository root, link the skill into the host’s skills folder.
+For Cursor, replace `~/.codex` with `~/.cursor`.
+
+```sh
+mkdir -p ~/.codex/skills
+ln -s "$PWD/agent-ready/skills/agent-ready" ~/.codex/skills/
 ```
+
+Check that `agent-ready` appears in a fresh session before relying on it.
