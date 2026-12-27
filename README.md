@@ -16,8 +16,6 @@ Install from Claude Code:
 claude plugin marketplace add osouthgate/content-skills
 claude plugin install youtube-transcript@content-skills
 claude plugin install podcast-transcript@content-skills
-claude plugin install supergoal@content-skills
-claude plugin install autonomous-run@content-skills
 claude plugin install handoff-to-agent@content-skills
 claude plugin install work-with-grokbot@content-skills
 claude plugin install worktree-cleanup@content-skills
@@ -52,8 +50,6 @@ Codex and Cursor: see [its README](https://github.com/osouthgate/promise#codex-c
 
 - `youtube-transcript` - Extract YouTube captions/transcripts, summarize transcript files, make frame notes for slides, diagrams and demos, and fall back to OpenAI audio transcription when captions are unavailable.
 - `podcast-transcript` - Extract podcast transcripts from Spotify episode links, Apple Podcasts episode links, public RSS feeds, direct transcript/audio URLs, and local media; save clean Markdown and metadata, with optional summaries. Spotify is used only as an episode identifier — audio always comes from the publisher's public RSS feed, never Spotify's stream.
-- `supergoal` - Plan and autonomously build a software task end-to-end under a single `/goal`, with retry, fix-spec recovery, per-phase memory writeback, and a final audit. Capability-aware: on Claude Code it fans independent phases out to parallel subagents and self-verifies end-to-end against any web/mobile/service surface; on Codex it runs the same plan sequentially. Cross-platform (PowerShell + POSIX helpers). Adapted for Windows from [supergoal](https://github.com/robzilla1738/supergoal) by Robert Courson (MIT; see `supergoal/NOTICE.md`).
-- `autonomous-run` - Set the operating posture for a long unattended run on Claude Code: auto permissions, dynamic-workflow subagent fan-out, `/goal` or `/loop` persistence, cloud execution, and end-to-end self-verification. Detects which levers are available and hands off cleanly. Pairs with `supergoal` (which owns planning + phase execution); `autonomous-run` owns whether the session can run for hours without a human.
 - `handoff-to-agent` - Hand a session to another agent harness (`cursor`/`agent`, `claude`, `codex`, `agy`). Writes a self-contained handoff doc, prints a paste-ready first-move prompt, then asks before spawning the target in Herdr. See [`handoff-to-agent/README.md`](handoff-to-agent/README.md).
 - `work-with-grokbot` - Hand a task to your Grok Bot assistant (default `claudey`) via a routine webhook; the bot writes a Markdown report to `~/.claude/grokbot-inbox/<bot>/<id>.md` on this machine (plus Grok Bot app chat). Includes `send.sh` and `inbox.sh`. Webhook URL and secret live under `~/.config/grokbot/`. See [`work-with-grokbot/README.md`](work-with-grokbot/README.md).
 - `worktree-cleanup` - Review Git worktree sizes and integration evidence, then remove a reviewed selection. Also carries lifecycle prevention (one parent for new checkouts, end-of-task teardown, weekly report cadence). Keeps branches, unfinished work, protected ignored files and locked checkouts. Script and skill work on Claude, Codex and Cursor. See [`worktree-cleanup/README.md`](worktree-cleanup/README.md).
@@ -78,4 +74,4 @@ Each plugin owns one canonical skill folder under `skills/<skill-name>/`. Standa
 
 ## License
 
-MIT — see [LICENSE](./LICENSE). `supergoal` carries an additional notice in `supergoal/NOTICE.md`. `flowcode`, `subtract`, `test-diet` and `5-whys` carry notices for the MIT work they adapt. `code-optimiser` carries a notice for the CC BY-SA 4.0 work that inspired it (nothing copied). `ratchet-loop` carries a notice for the MIT idea it builds on (nothing copied).
+MIT — see [LICENSE](./LICENSE). `flowcode`, `subtract`, `test-diet` and `5-whys` carry notices for the MIT work they adapt. `code-optimiser` carries a notice for the CC BY-SA 4.0 work that inspired it (nothing copied). `ratchet-loop` carries a notice for the MIT idea it builds on (nothing copied).
