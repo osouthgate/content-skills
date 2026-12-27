@@ -19,8 +19,10 @@ design or build, so use it next to whatever skills you use for that.
 python3 scripts/capmap.py list search
 python3 scripts/capmap.py prove search.find -- pytest tests/test_search.py::test_find
 python3 scripts/capmap.py prove search.speed --file reports/load-test.md
-python3 scripts/capmap.py check --run --base origin/main
+python3 scripts/capmap.py check --base origin/main
 ```
+
+`check` runs each proof command again. `list` and `check` take `--json`.
 
 Python 3.9 or newer. No packages.
 
@@ -30,12 +32,13 @@ Python 3.9 or newer. No packages.
   passes. Read test changes in review.
 - A passing command proves only what the test checks. A command that runs no
   tests also passes. See the test fail first.
-- A `--file` report is checked for presence, words and age, not for content.
+- A `--file` report is checked for presence, age and edits. Nothing reads the
+  numbers in it.
 - `--approved` is an ordinary flag. The lock is in CI: a review by the owner,
   from an account that agents do not use. See `skills/capability-map/assets/ci.yml`.
   A pull request can edit the workflow, so keep the workflow under owner review.
-- Without `--run`, code changes do not make proof stale.
-- `check --run` runs the commands in `proof.json`. Treat it like running the tests
+- `check --cached` skips the commands, so a code change does not fail it.
+- `check` runs the commands in `proof.json`. Treat it like running the tests
   of that branch.
 
 ## Install

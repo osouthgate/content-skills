@@ -24,6 +24,8 @@ def parse(text, path):
             rules.append(rule)
         elif rule:
             rule["lines"] += tags + [line]
+        elif line.startswith(("Scenario:", "Scenario Outline:", "Example:")):
+            raise SystemExit(f"{path}: '{line}' is before the first Rule:; move it under a Rule")
         elif not line.startswith("Feature:"):
             shared += tags + [line]
         tags = []
@@ -73,6 +75,28 @@ def tag(rule, name, default=None):
     return next((t[len(name) + 2:] for t in rule["tags"] if t.startswith(f"@{name}:")), default)
 
 
+def digest(path):
+    # Line endings differ between checkouts, so they are not part of the report.
+    return hashlib.sha256(pathlib.Path(path).read_bytes().replace(b"\r\n", b"\n")).hexdigest()[:16]
+
+
+def load_proofs(store):
+    if not store.is_file():
+        return {}
+    try:
+        proofs = json.loads(store.read_text(encoding="utf-8"))
+        for proof in proofs.values():
+            datetime.date.fromisoformat(proof["date"])
+            proof["words"]
+            if "file" in proof:
+                proof["file"] + ""
+            elif not (proof["run"] and all(isinstance(part, str) for part in proof["run"])):
+                raise ValueError("run is not a command")
+    except (ValueError, KeyError, TypeError, AttributeError) as error:
+        raise SystemExit(f"{store} is not valid ({error!r}); restore it from git, then run prove again")
+    return proofs
+
+
 def problems(rules, proofs, today):
     for key, rule in rules.items():
         if "@draft" in rule["tags"]:
@@ -88,9 +112,15 @@ def problems(rules, proofs, today):
             continue
         if proof["words"] != rule["words"]:
             yield key, "stale: the words changed after the proof"
-        if "file" in proof and not pathlib.Path(proof["file"]).is_file():
-            yield key, f"proof file is missing: {proof['file']}"
+        if "file" in proof:
+            if not pathlib.Path(proof["file"]).is_file():
+                yield key, f"proof file is missing: {proof['file']}"
+            elif proof.get("sha") != digest(proof["file"]):
+                yield key, "stale: the proof file changed after the proof"
         limit = tag(rule, "max-age", "30" if sla else None)
+        if limit and not limit.isdigit():
+            yield key, f"@max-age:{limit} is not a number of days"
+            continue
         age = (today - datetime.date.fromisoformat(proof["date"])).days
         if limit and age > int(limit):
             yield key, f"stale: proof is {age} days old, limit {limit}"
@@ -108,16 +138,18 @@ def main(argv=None):
     prove.add_argument("--date", type=datetime.date.fromisoformat, help="date of the --file report")
     prove.add_argument("command", nargs="*")
     check = sub.add_parser("check")
-    check.add_argument("--run", action="store_true", help="run each proof command again")
+    check.add_argument("--cached", action="store_true", help="trust proof.json; do not run the proof commands")
     check.add_argument("--base", help="fail if an agreed rule changed since this git ref")
     check.add_argument("--approved", action="store_true", help="the owner approved those changes")
+    for command in (lister, check):
+        command.add_argument("--json", action="store_true", help="print one JSON object")
     args = parser.parse_args(argv)
 
     if not args.root.is_dir():
-        raise SystemExit(f"no {args.root}/ folder")
+        raise SystemExit(f"no {args.root}/ folder; add {args.root}/<area>/<name>.feature, or give --root")
     rules = load(args.root)
     store = args.root / "proof.json"
-    proofs = json.loads(store.read_text(encoding="utf-8")) if store.is_file() else {}
+    proofs = load_proofs(store)
     today = datetime.date.today()
 
     if args.verb == "list":
@@ -125,16 +157,19 @@ def main(argv=None):
         for key, why in problems(rules, proofs, today):
             bad.setdefault(key, why)
         word = args.word.lower()
-        for key, rule in rules.items():
-            if word not in key.lower() and word not in rule["path"].lower():
-                continue
-            state = "draft" if "@draft" in rule["tags"] else bad.get(key, "proven")
-            print(f"{key}\t{state}\t{rule['title']}")
+        found = [{"id": key, "state": "draft" if "@draft" in rule["tags"] else bad.get(key, "proven"),
+                  "title": rule["title"], "path": rule["path"]}
+                 for key, rule in rules.items() if word in key.lower() or word in rule["path"].lower()]
+        if args.json:
+            print(json.dumps({"rules": found}))
+        else:
+            for rule in found:
+                print(f"{rule['id']}\t{rule['state']}\t{rule['title']}")
         return 0
 
     if args.verb == "prove":
         if args.id not in rules:
-            raise SystemExit(f"no rule with @id:{args.id}")
+            raise SystemExit(f"no rule with @id:{args.id}; run `list` to see the ids")
         if bool(args.file) == bool(args.command):
             raise SystemExit("give either --file <report> or -- <command>")
         if args.file and not pathlib.Path(args.file).is_file():
@@ -143,32 +178,43 @@ def main(argv=None):
             print(f"{args.id}: the command failed, so nothing was recorded", file=sys.stderr)
             return 1
         proof = {"words": rules[args.id]["words"], "date": str(args.date or today)}
-        proof.update({"file": args.file} if args.file else {"run": args.command})
+        proof.update({"file": args.file, "sha": digest(args.file)} if args.file else {"run": args.command})
         proofs[args.id] = proof
+        proofs = {key: value for key, value in proofs.items() if key in rules}
         store.write_text(json.dumps(proofs, indent=2, sort_keys=True) + "\n", encoding="utf-8")
         print(f"{args.id}: proof recorded")
         return 0
 
     failed = [f"{key}: {why}" for key, why in problems(rules, proofs, today)]
+    notes = []
     if args.base:
         for key, old in rules_at(args.base, args.root).items():
             if "@draft" in old["tags"] or rules.get(key, {}).get("words") == old["words"]:
                 continue
             line = f"{key}: agreed rule {'changed' if key in rules else 'removed'}"
             if args.approved:
-                print(f"{line} (approved by the owner)")
+                notes.append(f"{line} (approved by the owner)")
             else:
                 failed.append(f"{line}; the owner must approve this")
-    if args.run:
+    if not args.cached:
         commands = {tuple(p["run"]) for k, p in proofs.items() if k in rules and "run" in p}
         for command in sorted(commands):
-            print(f"$ {shlex.join(command)}", flush=True)
-            if subprocess.run(command).returncode:
+            print(f"$ {shlex.join(command)}", file=sys.stderr, flush=True)
+            # With --json, stdout holds only the result.
+            try:
+                code = subprocess.run(command, stdout=sys.stderr if args.json else None).returncode
+            except OSError as error:
+                print(error, file=sys.stderr)
+                code = 1
+            if code:
                 failed.append(f"proof command failed: {shlex.join(command)}")
-    for line in failed:
-        print(line)
     agreed = sum("@draft" not in r["tags"] for r in rules.values())
-    print(f"{len(rules)} rules, {agreed} agreed, {len(failed)} problems")
+    if args.json:
+        print(json.dumps({"rules": len(rules), "agreed": agreed, "problems": failed, "notes": notes}))
+    else:
+        for line in notes + failed:
+            print(line)
+        print(f"{len(rules)} rules, {agreed} agreed, {len(failed)} problems")
     return 1 if failed or not agreed else 0
 
 

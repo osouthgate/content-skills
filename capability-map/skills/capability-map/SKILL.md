@@ -51,8 +51,10 @@ The script is `scripts/capmap.py`, beside this file.
 4. **Prove:** `capmap.py prove <id> -- <test command>`. It records only a pass.
    Make the command run that one test, and check that it ran at least one.
    Proof that CI cannot run (load test, monitoring): `capmap.py prove <id> --file
-   <report>`, with the measured number in the report.
-5. **Check:** `capmap.py check`. Report each line it prints, as it is.
+   <report>`, with the measured number in the report. An edit to the report makes
+   the proof stale.
+5. **Check:** `capmap.py check`. It runs each proof command again. Report each line
+   it prints, as it is. `--cached` skips the commands, so say that you used it.
 
 ## SLAs
 
