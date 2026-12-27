@@ -21,7 +21,7 @@ jobs:
         env:
           OWNER: osouthgate
           GH_TOKEN: ${{ github.token }}
-          BASE: ${{ github.event.pull_request.base.sha }}
+          BASE: cdeda0854dd14f8b92668a3c30977e62abdb719a
           HEAD: ${{ github.event.pull_request.head.sha }}
           PR: ${{ github.event.pull_request.number }}
         run: |
