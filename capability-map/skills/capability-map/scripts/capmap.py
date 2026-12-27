@@ -99,6 +99,13 @@ def proofs_at(ref, root):
         return {}
 
 
+def no_op(command):
+    """The obvious commands that pass and test nothing. It cannot catch them all."""
+    name = pathlib.PurePath(command[0]).name
+    return name in ("true", ":") or (name.startswith(("python", "node")) and command[1:2] in (["-c"], ["-e"])
+                                     and command[2:] in (["pass"], [""]))
+
+
 def tag(rule, name, default=None):
     return next((t[len(name) + 2:] for t in rule["tags"] if t.startswith(f"@{name}:")), default)
 
@@ -204,6 +211,8 @@ def main(argv=None):
             raise SystemExit("give either --file <report> or -- <command>")
         if args.file and not pathlib.Path(args.file).is_file():
             raise SystemExit(f"no file {args.file}")
+        if args.command and no_op(args.command):
+            raise SystemExit(f"{shlex.join(args.command)} tests nothing; give the command of a real test")
         if args.command and subprocess.run(args.command).returncode:
             print(f"{args.id}: the command failed, so nothing was recorded", file=sys.stderr)
             return 1

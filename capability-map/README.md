@@ -30,8 +30,8 @@ Python 3.9 or newer. No packages.
 
 - The check guards the words of a rule, not its test. A weaker test still
   passes. Read test changes in review.
-- A passing command proves only what the test checks. A command that runs no
-  tests also passes. See the test fail first.
+- A passing command proves only what the test checks. `prove` refuses `true` and
+  `-c pass`, but another command that runs no tests still passes. See the test fail first.
 - If your agents use your own GitHub login, the CI approval cannot work: you
   cannot approve your own pull request.
 - A `--file` report is checked for presence, age and edits. Nothing reads the

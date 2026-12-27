@@ -7,7 +7,7 @@ import tempfile
 import unittest
 
 SCRIPT = Path(__file__).resolve().parents[1] / "capability-map/skills/capability-map/scripts/capmap.py"
-OK = [sys.executable, "-c", "pass"]
+OK = [sys.executable, "-c", "print()"]
 FIND = "Feature: Search\n\n  @id:find\n  Rule: A member finds a page by its title\n"
 
 
@@ -165,8 +165,15 @@ class CapabilityMapTest(unittest.TestCase):
         self.git("init", "-q")
         self.git("add", ".")
         self.git("commit", "-qm", "base")
-        self.run_map("prove", "find", "--", sys.executable, "-c", "print()")
+        self.run_map("prove", "find", "--", sys.executable, "-c", "print(1)")
         self.assertIn("find: the proof was replaced", self.run_map("check", "--base", "HEAD")[1])
+
+    def test_a_command_that_tests_nothing_is_refused(self):
+        for command in (["true"], [sys.executable, "-c", "pass"]):
+            code, out = self.run_map("prove", "find", "--", *command)
+            self.assertEqual(code, 1)
+            self.assertIn("tests nothing", out)
+        self.assertFalse((self.dir / "features/proof.json").exists())
 
     def test_a_scenario_before_the_first_rule_is_refused(self):
         self.write("Feature: S\n  Scenario: loose\n    Then x\n  @id:find\n  Rule: one\n")
