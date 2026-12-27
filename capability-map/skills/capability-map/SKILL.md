@@ -46,10 +46,12 @@ The script is `scripts/capmap.py`, beside this file.
    (wording, refactor) needs no rule.
 2. **New or changed words:** if the person's request already says a new rule, write
    it in their words and tell them. Otherwise show the exact words and wait for a
-   yes. Never change, remove or weaken an agreed rule without one. A protected subject
-   (money, data deletion, security, legal text) always goes to the person.
-3. **Build.** Write the test first and see it fail.
+   yes. Never change, remove or weaken an agreed rule without one. A protected
+   subject (money, data deletion, security, legal text) needs that yes even when
+   the request states the rule.
+3. **Build** with your usual skills.
 4. **Prove:** `capmap.py prove <id> -- <test command>`. It records only a pass.
+   First see the test fail without the behaviour.
    Make the command run that one test, and check that it ran at least one.
    Proof that CI cannot run (load test, monitoring): `capmap.py prove <id> --file
    <report>`, with the measured number in the report. An edit to the report makes
@@ -62,6 +64,7 @@ The script is `scripts/capmap.py`, beside this file.
 An SLA is a rule tagged `@sla`, not a document. It needs a number and condition in
 its words, `@source:<line in the contract or RFP>`, and proof. Proof older than
 `@max-age` days (default 30) is stale.
+An SLA with no measurement keeps the check red: tell the person that.
 
 ## New project
 

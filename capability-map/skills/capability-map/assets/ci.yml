@@ -1,11 +1,13 @@
 # Copy to .github/workflows/capability-map.yml. Copy capmap.py to scripts/capmap.py.
 # Set OWNER to the login that may approve rule changes. That login must not be
-# the one your agents use. Make this job a required check, and put features/,
+# the one your agents use: GitHub lets nobody approve their own pull request, so
+# a rule change from that login stays red. Make this job a required check, and put features/,
 # scripts/capmap.py and this file under code-owner review.
 name: capability-map
 on:
   pull_request:
   pull_request_review:
+    types: [submitted, dismissed]
 permissions:
   contents: read
   pull-requests: read

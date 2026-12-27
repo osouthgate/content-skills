@@ -140,6 +140,34 @@ class CapabilityMapTest(unittest.TestCase):
         self.write(FIND.replace("@id:find", "@id:other"))
         self.assertIn("find: proof for a rule that is gone", self.run_map("check")[1])
 
+    def test_the_same_report_keeps_its_date(self):
+        (self.dir / "r.md").write_text("p95 1 s")
+        self.run_map("prove", "find", "--file", "r.md", "--date", "2020-01-01")
+        self.run_map("prove", "find", "--file", "r.md")
+        self.assertEqual(json.loads((self.dir / "features/proof.json").read_text())["find"]["date"], "2020-01-01")
+
+    def test_an_sla_report_needs_a_number(self):
+        self.write("Feature: S\n  @id:speed @sla @source:x\n  Rule: Search takes under 2 s\n")
+        (self.dir / "r.md").write_text("the load test failed badly")
+        code, out = self.run_map("prove", "speed", "--file", "r.md")
+        self.assertEqual(code, 1)
+        self.assertIn("has no number", out)
+
+    def test_other_gherkin_files_feature_tags_and_a_byte_order_mark(self):
+        self.write("Feature: Old\n  Scenario: x\n    Then y\n", "old.feature")
+        self.run_map("prove", "find", "--", *OK)
+        self.assertEqual(self.run_map("check")[0], 0)
+        self.write("\ufeff@draft\nFeature: D\n  @id:later\n  Rule: Later\n", "later.feature")
+        self.assertIn("later\tdraft", self.run_map("list")[1])
+
+    def test_a_replaced_proof_is_noted(self):
+        self.run_map("prove", "find", "--", *OK)
+        self.git("init", "-q")
+        self.git("add", ".")
+        self.git("commit", "-qm", "base")
+        self.run_map("prove", "find", "--", sys.executable, "-c", "print()")
+        self.assertIn("find: the proof was replaced", self.run_map("check", "--base", "HEAD")[1])
+
     def test_a_scenario_before_the_first_rule_is_refused(self):
         self.write("Feature: S\n  Scenario: loose\n    Then x\n  @id:find\n  Rule: one\n")
         self.assertIn("before the first Rule", self.run_map("check")[1])

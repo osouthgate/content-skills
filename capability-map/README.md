@@ -32,6 +32,8 @@ Python 3.9 or newer. No packages.
   passes. Read test changes in review.
 - A passing command proves only what the test checks. A command that runs no
   tests also passes. See the test fail first.
+- If your agents use your own GitHub login, the CI approval cannot work: you
+  cannot approve your own pull request.
 - A `--file` report is checked for presence, age and edits. Nothing reads the
   numbers in it.
 - `--approved` is an ordinary flag. The lock is in CI: a review by the owner,

@@ -8,6 +8,11 @@ ID = re.compile(r"^[A-Za-z0-9._-]+$")
 def parse(text, path):
     """Return {id: {title, tags, words}} for the rules in one .feature file."""
     rules, tags, shared, rule, in_text = [], [], [], None, None
+    inherited = []
+    text = text.lstrip("\ufeff")
+    # A Gherkin file with no rules and no ids belongs to another tool.
+    if not re.search(r"^\s*Rule:|@id:", text, re.M):
+        return {}
     for raw in text.splitlines():
         line = raw.strip()
         if in_text:
@@ -19,8 +24,10 @@ def parse(text, path):
         if line.startswith("@"):
             tags += line.split()
             continue
+        if line.startswith("Feature:"):
+            inherited, tags = tags, []
         if line.startswith("Rule:"):
-            rule = {"title": line[5:].strip(), "tags": tags, "lines": [line]}
+            rule = {"title": line[5:].strip(), "tags": inherited + tags, "lines": [line]}
             rules.append(rule)
         elif rule:
             rule["lines"] += tags + [line]
@@ -55,8 +62,20 @@ def collect(files):
     return rules
 
 
+def read(path):
+    try:
+        return path.read_text(encoding="utf-8-sig")
+    except UnicodeDecodeError:
+        raise SystemExit(f"{path}: not UTF-8; save it as UTF-8")
+
+
 def load(root):
-    return collect((p, p.read_text(encoding="utf-8")) for p in sorted(root.rglob("*.feature")))
+    return collect((p, read(p)) for p in sorted(root.rglob("*.feature")))
+
+
+def now():
+    # One clock for the person's machine and CI.
+    return datetime.datetime.now(datetime.timezone.utc).date()
 
 
 def git(*args, cwd):
@@ -69,6 +88,15 @@ def git(*args, cwd):
 def rules_at(ref, root):
     names = git("ls-tree", "-r", "--name-only", "-z", ref, "--", ".", cwd=root).split("\0")
     return collect((n, git("show", f"{ref}:./{n}", cwd=root)) for n in names if n.endswith(".feature"))
+
+
+def proofs_at(ref, root):
+    if "proof.json" not in git("ls-tree", "--name-only", ref, "--", "proof.json", cwd=root).split():
+        return {}
+    try:
+        return json.loads(git("show", f"{ref}:./proof.json", cwd=root))
+    except ValueError:
+        return {}
 
 
 def tag(rule, name, default=None):
@@ -90,7 +118,7 @@ def load_proofs(store):
             proof["words"]
             if "file" in proof:
                 proof["file"] + ""
-            elif not (proof["run"] and all(isinstance(part, str) for part in proof["run"])):
+            elif not (isinstance(proof["run"], list) and proof["run"] and all(isinstance(part, str) for part in proof["run"])):
                 raise ValueError("run is not a command")
     except (ValueError, KeyError, TypeError, AttributeError) as error:
         raise SystemExit(f"{store} is not valid ({error!r}); restore it from git, then run prove again")
@@ -152,7 +180,7 @@ def main(argv=None):
     rules = load(args.root)
     store = args.root / "proof.json"
     proofs = load_proofs(store)
-    today = datetime.date.today()
+    today = now()
 
     if args.verb == "list":
         bad = {}
@@ -179,7 +207,14 @@ def main(argv=None):
         if args.command and subprocess.run(args.command).returncode:
             print(f"{args.id}: the command failed, so nothing was recorded", file=sys.stderr)
             return 1
-        proof = {"words": rules[args.id]["words"], "date": str(args.date or today)}
+        date = args.date or today
+        if args.file and "@sla" in rules[args.id]["tags"] and not re.search(rb"\d", pathlib.Path(args.file).read_bytes()):
+            raise SystemExit(f"{args.file} has no number; an SLA report needs the measured value")
+        old = proofs.get(args.id, {})
+        # The same report is the same measurement, so it keeps its date.
+        if args.file and not args.date and old.get("sha") == digest(args.file):
+            date = old["date"]
+        proof = {"words": rules[args.id]["words"], "date": str(date)}
         proof.update({"file": args.file, "sha": digest(args.file)} if args.file else {"run": args.command})
         proofs[args.id] = proof
         proofs = {key: value for key, value in proofs.items() if key in rules}
@@ -190,6 +225,11 @@ def main(argv=None):
     failed = [f"{key}: {why}" for key, why in problems(rules, proofs, today)]
     notes = [f"{key}: proof for a rule that is gone; the next prove removes it" for key in proofs if key not in rules]
     if args.base:
+        before = proofs_at(args.base, args.root)
+        for key, proof in proofs.items():
+            old = before.get(key)
+            if old and key in rules and (old.get("run"), old.get("file")) != (proof.get("run"), proof.get("file")):
+                notes.append(f"{key}: the proof was replaced since {args.base}; read it in review")
         for key, old in rules_at(args.base, args.root).items():
             if "@draft" in old["tags"] or rules.get(key, {}).get("words") == old["words"]:
                 continue
@@ -217,6 +257,8 @@ def main(argv=None):
         for line in notes + failed:
             print(line)
         print(f"{len(rules)} rules, {agreed} agreed, {len(failed)} problems")
+        if not agreed:
+            print("no agreed rule yet, so there is nothing to pass: remove @draft from a rule the person agreed")
     return 1 if failed or not agreed else 0
 
 
