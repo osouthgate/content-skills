@@ -1,0 +1,171 @@
+#!/usr/bin/env python3
+"""Capability map: .feature rules, their proof, and a check. Standard library only."""
+import argparse, datetime, hashlib, json, pathlib, re, shlex, subprocess, sys
+
+ID = re.compile(r"^[A-Za-z0-9._-]+$")
+
+
+def parse(text, path):
+    """Return {id: {title, tags, words}} for the rules in one .feature file."""
+    rules, tags, shared, rule, in_text = [], [], [], None, None
+    for raw in text.splitlines():
+        line = raw.strip()
+        if in_text:
+            (rule["lines"] if rule else shared).append(raw.rstrip())
+            in_text = None if line.startswith(in_text) else in_text
+            continue
+        if not line or line.startswith("#"):
+            continue
+        if line.startswith("@"):
+            tags += line.split()
+            continue
+        if line.startswith("Rule:"):
+            rule = {"title": line[5:].strip(), "tags": tags, "lines": [line]}
+            rules.append(rule)
+        elif rule:
+            rule["lines"] += tags + [line]
+        elif not line.startswith("Feature:"):
+            shared += tags + [line]
+        tags = []
+        if line.startswith(('"""', "```")):
+            in_text = line[:3]
+    if not rules:
+        raise SystemExit(f"{path}: no Rule: found")
+    found = {}
+    for r in rules:
+        ids = [t[4:] for t in r["tags"] if t.startswith("@id:")]
+        if len(ids) != 1 or not ID.match(ids[0]) or ids[0] in found:
+            raise SystemExit(f"{path}: rule '{r['title']}' needs one unique @id:<name> tag")
+        body = "\n".join(sorted(r["tags"]) + shared + r["lines"])
+        found[ids[0]] = {"title": r["title"], "tags": r["tags"],
+                         "words": hashlib.sha256(body.encode()).hexdigest()[:16]}
+    return found
+
+
+def collect(files):
+    rules = {}
+    for path, text in files:
+        for key, rule in parse(text, path).items():
+            if key in rules:
+                raise SystemExit(f"{path}: @id:{key} is used twice")
+            rules[key] = rule
+    return rules
+
+
+def load(root):
+    return collect((p, p.read_text(encoding="utf-8")) for p in sorted(root.rglob("*.feature")))
+
+
+def git(*args, cwd):
+    done = subprocess.run(["git", *args], cwd=cwd, capture_output=True, text=True, encoding="utf-8")
+    if done.returncode:
+        raise SystemExit(f"git {args[0]} failed: {done.stderr.strip()}")
+    return done.stdout
+
+
+def rules_at(ref, root):
+    names = git("ls-tree", "-r", "--name-only", "-z", ref, "--", ".", cwd=root).split("\0")
+    return collect((n, git("show", f"{ref}:./{n}", cwd=root)) for n in names if n.endswith(".feature"))
+
+
+def tag(rule, name, default=None):
+    return next((t[len(name) + 2:] for t in rule["tags"] if t.startswith(f"@{name}:")), default)
+
+
+def problems(rules, proofs, today):
+    for key, rule in rules.items():
+        if "@draft" in rule["tags"]:
+            continue
+        sla = "@sla" in rule["tags"]
+        if sla and not tag(rule, "source"):
+            yield key, "SLA has no @source: tag"
+        if sla and not re.search(r"\d", rule["title"]):
+            yield key, "SLA has no number in its words"
+        proof = proofs.get(key)
+        if not proof:
+            yield key, "no proof"
+            continue
+        if proof["words"] != rule["words"]:
+            yield key, "stale: the words changed after the proof"
+        if "file" in proof and not pathlib.Path(proof["file"]).is_file():
+            yield key, f"proof file is missing: {proof['file']}"
+        limit = tag(rule, "max-age", "30" if sla else None)
+        age = (today - datetime.date.fromisoformat(proof["date"])).days
+        if limit and age > int(limit):
+            yield key, f"stale: proof is {age} days old, limit {limit}"
+
+
+def main(argv=None):
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--root", default="features", type=pathlib.Path)
+    sub = parser.add_subparsers(dest="verb", required=True)
+    sub.add_parser("list")
+    prove = sub.add_parser("prove", help="prove <id> -- <command>, or prove <id> --file <report>")
+    prove.add_argument("id")
+    prove.add_argument("--file")
+    prove.add_argument("--date", type=datetime.date.fromisoformat, help="date of the --file report")
+    prove.add_argument("command", nargs="*")
+    check = sub.add_parser("check")
+    check.add_argument("--run", action="store_true", help="run each proof command again")
+    check.add_argument("--base", help="fail if an agreed rule changed since this git ref")
+    check.add_argument("--approved", action="store_true", help="the owner approved those changes")
+    args = parser.parse_args(argv)
+
+    if not args.root.is_dir():
+        raise SystemExit(f"no {args.root}/ folder")
+    rules = load(args.root)
+    store = args.root / "proof.json"
+    proofs = json.loads(store.read_text(encoding="utf-8")) if store.is_file() else {}
+    today = datetime.date.today()
+
+    if args.verb == "list":
+        bad = {}
+        for key, why in problems(rules, proofs, today):
+            bad.setdefault(key, why)
+        for key, rule in rules.items():
+            state = "draft" if "@draft" in rule["tags"] else bad.get(key, "proven")
+            print(f"{key}\t{state}\t{rule['title']}")
+        return 0
+
+    if args.verb == "prove":
+        if args.id not in rules:
+            raise SystemExit(f"no rule with @id:{args.id}")
+        if bool(args.file) == bool(args.command):
+            raise SystemExit("give either --file <report> or -- <command>")
+        if args.file and not pathlib.Path(args.file).is_file():
+            raise SystemExit(f"no file {args.file}")
+        if args.command and subprocess.run(args.command).returncode:
+            print(f"{args.id}: the command failed, so nothing was recorded", file=sys.stderr)
+            return 1
+        proof = {"words": rules[args.id]["words"], "date": str(args.date or today)}
+        proof.update({"file": args.file} if args.file else {"run": args.command})
+        proofs[args.id] = proof
+        store.write_text(json.dumps(proofs, indent=2, sort_keys=True) + "\n", encoding="utf-8")
+        print(f"{args.id}: proof recorded")
+        return 0
+
+    failed = [f"{key}: {why}" for key, why in problems(rules, proofs, today)]
+    if args.base:
+        for key, old in rules_at(args.base, args.root).items():
+            if "@draft" in old["tags"] or rules.get(key, {}).get("words") == old["words"]:
+                continue
+            line = f"{key}: agreed rule {'changed' if key in rules else 'removed'}"
+            if args.approved:
+                print(f"{line} (approved by the owner)")
+            else:
+                failed.append(f"{line}; the owner must approve this")
+    if args.run:
+        commands = {tuple(p["run"]) for k, p in proofs.items() if k in rules and "run" in p}
+        for command in sorted(commands):
+            print(f"$ {shlex.join(command)}", flush=True)
+            if subprocess.run(command).returncode:
+                failed.append(f"proof command failed: {shlex.join(command)}")
+    for line in failed:
+        print(line)
+    agreed = sum("@draft" not in r["tags"] for r in rules.values())
+    print(f"{len(rules)} rules, {agreed} agreed, {len(failed)} problems")
+    return 1 if failed or not agreed else 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

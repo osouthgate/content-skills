@@ -1,0 +1,52 @@
+# capability-map
+
+A very light map of what your product promises.
+
+- The map is your `.feature` files. One `Rule` is one capability.
+- Each agreed rule has proof: a test command that passed, or a dated report.
+- An SLA is a rule with a number, a source line and a proof date.
+- One check fails on missing proof, stale proof, and changed or removed rules.
+
+There are no other documents. It says what must be true. It does not say how to
+design or build, so use it next to whatever skills you use for that.
+
+```text
+/capability-map add a rule: search answers in under 2 seconds (RFP 5.2)
+```
+
+```bash
+python3 scripts/capmap.py list
+python3 scripts/capmap.py prove search.find -- pytest tests/test_search.py::test_find
+python3 scripts/capmap.py prove search.speed --file reports/load-test.md
+python3 scripts/capmap.py check --run --base origin/main
+```
+
+Python 3.9 or newer. No packages.
+
+## Limits
+
+- A passing command proves only what the test checks. A command that runs no
+  tests also passes. See the test fail first.
+- A `--file` report is checked for presence, words and age, not for content.
+- `--approved` is an ordinary flag. The lock is in CI: a review by the owner,
+  from an account that agents do not use. See `skills/capability-map/assets/ci.yml`.
+  A pull request can edit the workflow, so keep the workflow under owner review.
+- Without `--run`, code changes do not make proof stale.
+- `check --run` runs the commands in `proof.json`. Treat it like running the tests
+  of that branch.
+
+## Install
+
+### Claude Code
+
+```bash
+claude plugin marketplace add osouthgate/content-skills
+claude plugin install capability-map@content-skills
+```
+
+### Cursor / Codex / other hosts
+
+```bash
+ln -s /path/to/content-skills/capability-map/skills/capability-map \
+  ~/.cursor/skills/capability-map
+```

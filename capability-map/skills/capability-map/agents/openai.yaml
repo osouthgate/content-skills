@@ -1,0 +1,4 @@
+interface:
+  display_name: "Capability map"
+  short_description: "Keep a light map of what the product promises, with proof for each rule"
+  default_prompt: "Use $capability-map to find or add the rule for this change, then prove it."

@@ -1,0 +1,63 @@
+---
+name: capability-map
+description: |
+  Keep a very light map of what a product promises: .feature files with one Rule per
+  capability, proof for each rule, SLAs included. Use for "capability map", "feature
+  tree", "what does this product do", "add or change a rule", "record an SLA",
+  "is it proven", "what is stale". Says what must be true, not how to build it.
+---
+
+# Capability map
+
+The map says what must be true. Your other skills and habits say how to build it.
+Write no other documents: no spec, plan or outcome doc.
+
+## Layout
+
+`features/<area>/<name>.feature`, and `features/proof.json` (the script writes it).
+
+```gherkin
+Feature: Search
+
+  @id:search.find
+  Rule: A member finds a page by a word in its title
+    Example: one match
+      Given a page called "Holiday rota"
+      When a member searches for "rota"
+      Then that page is the first result
+
+  @id:search.speed @sla @source:RFP-5.2 @max-age:30
+  Rule: Search answers in under 2 seconds for 95% of requests at 100 users
+```
+
+One rule is one thing a person would notice. Write it in the person's words.
+`@draft` = not agreed yet, so no proof is needed.
+
+## Work
+
+The script is `scripts/capmap.py`, beside this file.
+
+1. **Find** the rule for the change: `capmap.py list`. A change with no visible
+   behaviour (wording, refactor) needs no rule.
+2. **New or changed words:** show the person the exact words and wait for a yes.
+   Never change, remove or weaken an agreed rule without one. A protected subject
+   (money, data deletion, security, legal text) always goes to the person.
+3. **Build.** Write the test first and see it fail.
+4. **Prove:** `capmap.py prove <id> -- <test command>`. It records only a pass.
+   Make the command run that one test, and check that it ran at least one.
+   Proof that CI cannot run (load test, monitoring): `capmap.py prove <id> --file
+   <report>`, with the measured number in the report.
+5. **Check:** `capmap.py check`. Report each line it prints, as it is.
+
+## SLAs
+
+An SLA is a rule tagged `@sla`, not a document. It needs a number and condition in
+its words, `@source:<line in the contract or RFP>`, and proof. Proof older than
+`@max-age` days (default 30) is stale.
+
+## New project
+
+Ask the person for three to ten things the product must do. Write only those, as
+`@draft` until they agree. Do not invent rules from the code and call them agreed.
+
+To add the check to CI, read `assets/ci.yml`.

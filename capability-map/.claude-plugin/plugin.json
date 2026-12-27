@@ -1,0 +1,13 @@
+{
+  "name": "capability-map",
+  "description": "A very light map of what a product promises: .feature files with one Rule per capability, proof for each rule (SLAs too), and a check that fails on missing or stale proof and changed words.",
+  "version": "0.1.0",
+  "author": {
+    "name": "Oliver Southgate",
+    "url": "https://github.com/osouthgate"
+  },
+  "homepage": "https://github.com/osouthgate/content-skills",
+  "repository": "https://github.com/osouthgate/content-skills",
+  "license": "MIT",
+  "keywords": ["requirements", "gherkin", "sla", "traceability", "testing", "claude", "codex", "cursor"]
+}
