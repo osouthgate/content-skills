@@ -1,0 +1,196 @@
+import json
+import os
+from pathlib import Path
+import subprocess
+import sys
+import tempfile
+import unittest
+
+SCRIPT = Path(__file__).resolve().parents[1] / "capability-map/skills/capability-map/scripts/capmap.py"
+OK = [sys.executable, "-c", "print()"]
+FIND = "Feature: Search\n\n  @id:find\n  Rule: A member finds a page by its title\n"
+
+
+class CapabilityMapTest(unittest.TestCase):
+    def setUp(self):
+        temp = tempfile.TemporaryDirectory()
+        self.addCleanup(temp.cleanup)
+        self.dir = Path(temp.name)
+        (self.dir / "features").mkdir()
+        self.write(FIND)
+
+    def write(self, text, name="search.feature"):
+        (self.dir / "features" / name).write_text(text, encoding="utf-8")
+
+    def run_map(self, *args):
+        done = subprocess.run([sys.executable, str(SCRIPT), *args], cwd=self.dir, capture_output=True, text=True)
+        return done.returncode, done.stdout + done.stderr
+
+    def git(self, *args):
+        env = {**os.environ, "GIT_AUTHOR_NAME": "t", "GIT_AUTHOR_EMAIL": "t@t",
+               "GIT_COMMITTER_NAME": "t", "GIT_COMMITTER_EMAIL": "t@t"}
+        subprocess.run(["git", "-c", "commit.gpgsign=false", *args], cwd=self.dir, env=env, check=True, capture_output=True)
+
+    def test_proof_is_needed_and_changed_words_make_it_stale(self):
+        self.assertIn("find: no proof", self.run_map("check")[1])
+        self.assertEqual(self.run_map("prove", "find", "--", *OK)[0], 0)
+        self.assertEqual(self.run_map("check")[0], 0)
+        self.write(FIND.replace("its title", "any word"))
+        code, out = self.run_map("check")
+        self.assertEqual(code, 1)
+        self.assertIn("stale: the words changed", out)
+
+    def test_a_failed_command_records_nothing(self):
+        self.assertEqual(self.run_map("prove", "find", "--", sys.executable, "-c", "raise SystemExit(1)")[0], 1)
+        self.assertFalse((self.dir / "features/proof.json").exists())
+
+    def test_check_runs_the_proof_again_unless_cached(self):
+        flag = self.dir / "flag"
+        flag.touch()
+        self.run_map("prove", "find", "--", sys.executable, "-c", "import os,sys; sys.exit(not os.path.exists('flag'))")
+        flag.unlink()
+        self.assertEqual(self.run_map("check", "--cached")[0], 0)
+        self.assertEqual(self.run_map("check")[0], 1)
+
+    def test_sla_needs_source_number_and_fresh_proof(self):
+        self.write("Feature: S\n  @id:speed @sla\n  Rule: Search is fast\n")
+        (self.dir / "load.md").write_text("p95 1.2 s")
+        self.run_map("prove", "speed", "--file", "load.md", "--date", "2020-01-01")
+        out = self.run_map("check")[1]
+        for expected in ("no @source", "no number", "days old, limit 30"):
+            self.assertIn(expected, out)
+
+    def test_changed_or_removed_agreed_rule_needs_the_owner(self):
+        self.run_map("prove", "find", "--", *OK)
+        self.git("init", "-q")
+        self.git("add", ".")
+        self.git("commit", "-qm", "base")
+        self.assertEqual(self.run_map("check", "--base", "HEAD")[0], 0)
+        self.write(FIND.replace("its title", "any word"))
+        self.run_map("prove", "find", "--", *OK)
+        code, out = self.run_map("check", "--base", "HEAD")
+        self.assertEqual(code, 1)
+        self.assertIn("agreed rule changed", out)
+        self.assertEqual(self.run_map("check", "--base", "HEAD", "--approved")[0], 0)
+        self.write(FIND.replace("@id:find", "@id:other"))
+        self.assertIn("find: agreed rule removed", self.run_map("check", "--base", "HEAD")[1])
+
+    def test_scenarios_and_their_tags_are_part_of_the_words(self):
+        self.write(FIND + "    Example: one\n      Then it is first\n")
+        self.run_map("prove", "find", "--", *OK)
+        self.write(FIND + "    @wip\n    Example: one\n      Then it is first\n")
+        self.assertIn("words changed", self.run_map("check")[1])
+
+    def test_drafts_need_no_proof_but_an_empty_map_does_not_pass(self):
+        self.write(FIND.replace("@id:find", "@id:find @draft"))
+        code, out = self.run_map("check")
+        self.assertEqual(code, 1)
+        self.assertIn("0 agreed, 0 problems", out)
+
+    def test_list_gives_only_the_rules_asked_for(self):
+        self.write("Feature: T\n  @id:assign\n  Rule: Only a member gets a task\n", "tasks.feature")
+        for word in ("tasks", "assign"):
+            out = self.run_map("list", word)[1]
+            self.assertIn("assign", out)
+            self.assertNotIn("find", out)
+        self.assertIn("find", self.run_map("list")[1])
+
+    def test_an_edited_report_makes_the_proof_stale(self):
+        report = self.dir / "load.md"
+        report.write_bytes(b"p95 1.2 s\n")
+        self.run_map("prove", "find", "--file", "load.md")
+        report.write_bytes(b"p95 1.2 s\r\n")
+        self.assertEqual(self.run_map("check")[0], 0)
+        report.write_bytes(b"FAILED\n")
+        self.assertIn("proof file changed", self.run_map("check")[1])
+
+    def test_json_keeps_command_output_out_of_stdout(self):
+        self.run_map("prove", "find", "--", sys.executable, "-c", "print('noise')")
+        done = subprocess.run([sys.executable, str(SCRIPT), "check", "--json"], cwd=self.dir, capture_output=True, text=True)
+        self.assertEqual(json.loads(done.stdout), {"rules": 1, "agreed": 1, "problems": [], "notes": []})
+        self.assertIn("noise", done.stderr)
+        self.assertEqual(json.loads(self.run_map("list", "--json")[1])["rules"][0]["state"], "proven")
+
+    def test_prove_drops_the_proof_of_a_removed_rule(self):
+        self.run_map("prove", "find", "--", *OK)
+        self.write(FIND.replace("@id:find", "@id:other"))
+        self.run_map("prove", "other", "--", *OK)
+        self.assertEqual(list(json.loads((self.dir / "features/proof.json").read_text())), ["other"])
+
+    def test_bad_input_gives_one_line_not_a_traceback(self):
+        self.run_map("prove", "find", "--", *OK)
+        self.write(FIND.replace("@id:find", "@id:find @max-age:abc"))
+        out = self.run_map("check")[1]
+        self.assertIn("is not a number of days", out)
+        self.assertNotIn("Traceback", out)
+        for bad in ("{", "[]", '{"find": {}}', '{"find": {"date": "x", "words": "y", "run": []}}'):
+            (self.dir / "features/proof.json").write_text(bad)
+            out = self.run_map("check")[1]
+            self.assertIn("is not valid", out)
+            self.assertNotIn("Traceback", out)
+
+    def test_bad_limits_future_dates_and_orphans_are_reported(self):
+        (self.dir / "r.md").write_text("ok")
+        self.run_map("prove", "find", "--file", "r.md", "--date", "2999-01-01")
+        self.assertIn("dated in the future", self.run_map("check")[1])
+        self.write(FIND.replace("@id:find", "@id:find @max-age:\u00b2"))
+        out = self.run_map("check")[1]
+        self.assertIn("is not a number of days", out)
+        self.assertNotIn("Traceback", out)
+        self.write(FIND.replace("@id:find", "@id:other"))
+        self.assertIn("find: proof for a rule that is gone", self.run_map("check")[1])
+
+    def test_the_same_report_keeps_its_date(self):
+        (self.dir / "r.md").write_text("p95 1 s")
+        self.run_map("prove", "find", "--file", "r.md", "--date", "2020-01-01")
+        self.run_map("prove", "find", "--file", "r.md")
+        self.assertEqual(json.loads((self.dir / "features/proof.json").read_text())["find"]["date"], "2020-01-01")
+
+    def test_an_sla_report_needs_a_number(self):
+        self.write("Feature: S\n  @id:speed @sla @source:x\n  Rule: Search takes under 2 s\n")
+        (self.dir / "r.md").write_text("the load test failed badly")
+        code, out = self.run_map("prove", "speed", "--file", "r.md")
+        self.assertEqual(code, 1)
+        self.assertIn("has no number", out)
+
+    def test_other_gherkin_files_feature_tags_and_a_byte_order_mark(self):
+        self.write("Feature: Old\n  Scenario: x\n    Then y\n", "old.feature")
+        self.run_map("prove", "find", "--", *OK)
+        self.assertEqual(self.run_map("check")[0], 0)
+        self.write("\ufeff@draft\nFeature: D\n  @id:later\n  Rule: Later\n", "later.feature")
+        self.assertIn("later\tdraft", self.run_map("list")[1])
+
+    def test_a_replaced_proof_is_noted(self):
+        self.run_map("prove", "find", "--", *OK)
+        self.git("init", "-q")
+        self.git("add", ".")
+        self.git("commit", "-qm", "base")
+        self.run_map("prove", "find", "--", sys.executable, "-c", "print(1)")
+        self.assertIn("find: the proof was replaced", self.run_map("check", "--base", "HEAD")[1])
+
+    def test_a_missing_program_records_nothing(self):
+        code, out = self.run_map("prove", "find", "--", "no-such-program")
+        self.assertEqual(code, 1)
+        self.assertNotIn("Traceback", out)
+        self.assertFalse((self.dir / "features/proof.json").exists())
+
+    def test_a_command_that_tests_nothing_is_refused(self):
+        for command in (["true"], [sys.executable, "-c", "pass"]):
+            code, out = self.run_map("prove", "find", "--", *command)
+            self.assertEqual(code, 1)
+            self.assertIn("tests nothing", out)
+        self.assertFalse((self.dir / "features/proof.json").exists())
+
+    def test_a_scenario_before_the_first_rule_is_refused(self):
+        self.write("Feature: S\n  Scenario: loose\n    Then x\n  @id:find\n  Rule: one\n")
+        self.assertIn("before the first Rule", self.run_map("check")[1])
+
+    def test_duplicate_or_missing_ids_are_refused(self):
+        self.write(FIND, "copy.feature")
+        self.assertIn("used twice", self.run_map("check")[1])
+        self.write("Feature: S\n  Rule: no id\n", "copy.feature")
+        self.assertIn("needs one unique @id", self.run_map("check")[1])
+
+
+if __name__ == "__main__":
+    unittest.main()

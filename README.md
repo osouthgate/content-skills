@@ -33,6 +33,7 @@ claude plugin install agent-ready@content-skills
 claude plugin install code-optimiser@content-skills
 claude plugin install ratchet-loop@content-skills
 claude plugin install fishing@content-skills
+claude plugin install capability-map@content-skills
 ```
 
 **Promise** has moved to its own repository, [osouthgate/promise](https://github.com/osouthgate/promise). It is no longer in this marketplace. Install it from there:
@@ -67,6 +68,7 @@ Codex and Cursor: see [its README](https://github.com/osouthgate/promise#codex-c
 - `code-optimiser` - Investigate performance, caching and OWASP signals. Compare work on small and large inputs to find repeated reads hidden behind helpers. Verify behaviour after each fix. Original skill, first outline credited to [claude-code-ultimate-guide](https://github.com/FlorianBruniaux/claude-code-ultimate-guide) (CC BY-SA 4.0, nothing copied; see `code-optimiser/NOTICE.md`). See [Code Optimiser](code-optimiser/README.md).
 - `ratchet-loop` - Improve one target against one number, with no person in the loop. Each round makes one hypothesis and one commit, runs a fixed eval, and keeps the commit only if the metric gets strictly better; if not, git resets it. A locked grader (SHA-256 hash), held-out cases, a tab-separated results log and stop rules (round cap, 8 discards in a row, hash mismatch). Reports overfitting plainly. With no metric yet, use `exact-term` and `can-it-fail` first; for finding what to change by hand, use `code-optimiser`. Idea from [karpathy/autoresearch](https://github.com/karpathy/autoresearch) (MIT; see `ratchet-loop/NOTICE.md`). See [`ratchet-loop/README.md`](ratchet-loop/README.md).
 - `fishing` - Plan and write outreach as fishing: pick the water (who and the real trigger), bait the hook (a short, true, relevant opener), set the hook (discovery questions), reel in (fit and objections) and land the catch (a clear ask, follow-ups, a polite close). For sales, cold email, LinkedIn openers and recruiter outreach. See [`fishing/README.md`](fishing/README.md).
+- `capability-map` - A very light map of what a product promises: `.feature` files with one rule for each capability, proof for each rule (SLAs too), and one check for missing or stale proof and changed words. See [`capability-map/README.md`](capability-map/README.md).
 
 For why the same disk growth returns, start at [`STORAGE_OPTIMIZATION.md`](STORAGE_OPTIMIZATION.md). Each installed skill carries its own prevention note.
 

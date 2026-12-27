@@ -1,0 +1,60 @@
+# capability-map
+
+A very light map of what your product promises.
+
+- The map is your `.feature` files. One `Rule` line is one capability. Examples are optional.
+- Write rules only for what matters. All other work has only tests.
+- Each agreed rule has proof: a test command that passed, or a dated report.
+- An SLA is a rule with a number, a source line and a proof date.
+- One check fails on missing proof, stale proof, and changed or removed rules.
+
+There are no other documents. It says what must be true. It does not say how to
+design or build, so use it next to whatever skills you use for that.
+
+```text
+/capability-map add a rule: search answers in under 2 seconds (RFP 5.2)
+```
+
+```bash
+python3 scripts/capmap.py list search
+python3 scripts/capmap.py prove search.find -- pytest tests/test_search.py::test_find
+python3 scripts/capmap.py prove search.speed --file reports/load-test.md
+python3 scripts/capmap.py check --base origin/main
+```
+
+`check` runs each proof command again. `list` and `check` take `--json`.
+
+Python 3.9 or newer. No packages.
+
+## Limits
+
+- The check guards the words of a rule, not its test. A weaker test still
+  passes. Read test changes in review.
+- A passing command proves only what the test checks. `prove` refuses `true` and
+  `-c pass`, but another command that runs no tests still passes. See the test fail first.
+- If your agents use your own GitHub login, the CI approval cannot work: you
+  cannot approve your own pull request.
+- A `--file` report is checked for presence, age and edits. An `@sla` report
+  must hold a digit, but nothing judges the value.
+- `--approved` is an ordinary flag. The lock is in CI: a review by the owner,
+  from an account that agents do not use. See `skills/capability-map/assets/ci.yml`.
+  A pull request can edit the workflow, so keep the workflow under owner review.
+- `check --cached` skips the commands, so a code change does not fail it.
+- `check` runs the commands in `proof.json`. Treat it like running the tests
+  of that branch.
+
+## Install
+
+### Claude Code
+
+```bash
+claude plugin marketplace add osouthgate/content-skills
+claude plugin install capability-map@content-skills
+```
+
+### Cursor / Codex / other hosts
+
+```bash
+ln -s /path/to/content-skills/capability-map/skills/capability-map \
+  ~/.cursor/skills/capability-map
+```
