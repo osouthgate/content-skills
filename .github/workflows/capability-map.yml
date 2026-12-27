@@ -1,0 +1,32 @@
+# Copy to .github/workflows/capability-map.yml. Copy capmap.py to scripts/capmap.py.
+# Set OWNER to the login that may approve rule changes. That login must not be
+# the one your agents use. Make this job a required check, and put features/,
+# scripts/capmap.py and this file under code-owner review.
+name: capability-map
+on:
+  pull_request:
+  pull_request_review:
+permissions:
+  contents: read
+  pull-requests: read
+jobs:
+  capability-map:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      # Add your project's set-up steps here, so that the proof commands can run.
+      - name: Check the map
+        env:
+          OWNER: osouthgate
+          GH_TOKEN: ${{ github.token }}
+          BASE: ${{ github.event.pull_request.base.sha }}
+          HEAD: ${{ github.event.pull_request.head.sha }}
+          PR: ${{ github.event.pull_request.number }}
+        run: |
+          state=$(gh api --paginate "repos/$GITHUB_REPOSITORY/pulls/$PR/reviews" \
+            --jq ".[] | select(.user.login == \"$OWNER\" and .commit_id == \"$HEAD\" and .state != \"COMMENTED\") | .state" | tail -n 1)
+          args=(--base "$BASE")
+          if [ "$state" = "APPROVED" ]; then args+=(--approved); fi
+          python3 scripts/capmap.py check "${args[@]}"
