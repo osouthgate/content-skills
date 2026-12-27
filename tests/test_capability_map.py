@@ -129,6 +129,17 @@ class CapabilityMapTest(unittest.TestCase):
             self.assertIn("is not valid", out)
             self.assertNotIn("Traceback", out)
 
+    def test_bad_limits_future_dates_and_orphans_are_reported(self):
+        (self.dir / "r.md").write_text("ok")
+        self.run_map("prove", "find", "--file", "r.md", "--date", "2999-01-01")
+        self.assertIn("dated in the future", self.run_map("check")[1])
+        self.write(FIND.replace("@id:find", "@id:find @max-age:\u00b2"))
+        out = self.run_map("check")[1]
+        self.assertIn("is not a number of days", out)
+        self.assertNotIn("Traceback", out)
+        self.write(FIND.replace("@id:find", "@id:other"))
+        self.assertIn("find: proof for a rule that is gone", self.run_map("check")[1])
+
     def test_a_scenario_before_the_first_rule_is_refused(self):
         self.write("Feature: S\n  Scenario: loose\n    Then x\n  @id:find\n  Rule: one\n")
         self.assertIn("before the first Rule", self.run_map("check")[1])

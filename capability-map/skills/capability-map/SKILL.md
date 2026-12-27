@@ -44,8 +44,9 @@ The script is `scripts/capmap.py`, beside this file.
 1. **Find** the rule for the change: `capmap.py list <word>` (part of a file path
    or id). Do not read all the `.feature` files. A change with no visible behaviour
    (wording, refactor) needs no rule.
-2. **New or changed words:** show the person the exact words and wait for a yes.
-   Never change, remove or weaken an agreed rule without one. A protected subject
+2. **New or changed words:** if the person's request already says a new rule, write
+   it in their words and tell them. Otherwise show the exact words and wait for a
+   yes. Never change, remove or weaken an agreed rule without one. A protected subject
    (money, data deletion, security, legal text) always goes to the person.
 3. **Build.** Write the test first and see it fail.
 4. **Prove:** `capmap.py prove <id> -- <test command>`. It records only a pass.

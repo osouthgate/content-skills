@@ -27,6 +27,6 @@ jobs:
         run: |
           state=$(gh api --paginate "repos/$GITHUB_REPOSITORY/pulls/$PR/reviews" \
             --jq ".[] | select(.user.login == \"$OWNER\" and .commit_id == \"$HEAD\" and .state != \"COMMENTED\") | .state" | tail -n 1)
-          approved=""
-          if [ "$state" = "APPROVED" ]; then approved="--approved"; fi
-          python3 scripts/capmap.py check --base "$BASE" $approved
+          args=(--base "$BASE")
+          if [ "$state" = "APPROVED" ]; then args+=(--approved); fi
+          python3 scripts/capmap.py check "${args[@]}"

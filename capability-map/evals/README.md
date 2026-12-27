@@ -43,4 +43,5 @@ with it stopped to ask, so they are cheaper partly because they did less.
 - It is small: 3 runs, one model, a project of a few files.
 - It does not test a large map, the CI gate, or a weakened test.
 - In the new-behaviour task, all 3 runs with the skill added the rule in the
-  person's own words without asking first. `SKILL.md` says to wait for a yes.
+  person's own words without asking first. `SKILL.md` then said to wait for a
+  yes. It now allows this case. The eval was not run again.

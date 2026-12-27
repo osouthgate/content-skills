@@ -118,11 +118,13 @@ def problems(rules, proofs, today):
             elif proof.get("sha") != digest(proof["file"]):
                 yield key, "stale: the proof file changed after the proof"
         limit = tag(rule, "max-age", "30" if sla else None)
-        if limit and not limit.isdigit():
+        if limit and not (limit.isascii() and limit.isdigit()):
             yield key, f"@max-age:{limit} is not a number of days"
             continue
         age = (today - datetime.date.fromisoformat(proof["date"])).days
-        if limit and age > int(limit):
+        if age < 0:
+            yield key, f"proof is dated in the future: {proof['date']}"
+        elif limit and age > int(limit):
             yield key, f"stale: proof is {age} days old, limit {limit}"
 
 
@@ -186,7 +188,7 @@ def main(argv=None):
         return 0
 
     failed = [f"{key}: {why}" for key, why in problems(rules, proofs, today)]
-    notes = []
+    notes = [f"{key}: proof for a rule that is gone; the next prove removes it" for key in proofs if key not in rules]
     if args.base:
         for key, old in rules_at(args.base, args.root).items():
             if "@draft" in old["tags"] or rules.get(key, {}).get("words") == old["words"]:
