@@ -213,7 +213,12 @@ def main(argv=None):
             raise SystemExit(f"no file {args.file}")
         if args.command and no_op(args.command):
             raise SystemExit(f"{shlex.join(args.command)} tests nothing; give the command of a real test")
-        if args.command and subprocess.run(args.command).returncode:
+        try:
+            code = subprocess.run(args.command).returncode if args.command else 0
+        except OSError as error:
+            print(error, file=sys.stderr)
+            code = 1
+        if code:
             print(f"{args.id}: the command failed, so nothing was recorded", file=sys.stderr)
             return 1
         date = args.date or today

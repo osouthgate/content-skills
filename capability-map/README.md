@@ -34,8 +34,8 @@ Python 3.9 or newer. No packages.
   `-c pass`, but another command that runs no tests still passes. See the test fail first.
 - If your agents use your own GitHub login, the CI approval cannot work: you
   cannot approve your own pull request.
-- A `--file` report is checked for presence, age and edits. Nothing reads the
-  numbers in it.
+- A `--file` report is checked for presence, age and edits. An `@sla` report
+  must hold a digit, but nothing judges the value.
 - `--approved` is an ordinary flag. The lock is in CI: a review by the owner,
   from an account that agents do not use. See `skills/capability-map/assets/ci.yml`.
   A pull request can edit the workflow, so keep the workflow under owner review.

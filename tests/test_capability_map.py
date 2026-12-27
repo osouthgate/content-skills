@@ -168,6 +168,12 @@ class CapabilityMapTest(unittest.TestCase):
         self.run_map("prove", "find", "--", sys.executable, "-c", "print(1)")
         self.assertIn("find: the proof was replaced", self.run_map("check", "--base", "HEAD")[1])
 
+    def test_a_missing_program_records_nothing(self):
+        code, out = self.run_map("prove", "find", "--", "no-such-program")
+        self.assertEqual(code, 1)
+        self.assertNotIn("Traceback", out)
+        self.assertFalse((self.dir / "features/proof.json").exists())
+
     def test_a_command_that_tests_nothing_is_refused(self):
         for command in (["true"], [sys.executable, "-c", "pass"]):
             code, out = self.run_map("prove", "find", "--", *command)
