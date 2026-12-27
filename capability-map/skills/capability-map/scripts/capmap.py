@@ -46,6 +46,7 @@ def collect(files):
     rules = {}
     for path, text in files:
         for key, rule in parse(text, path).items():
+            rule["path"] = str(path)
             if key in rules:
                 raise SystemExit(f"{path}: @id:{key} is used twice")
             rules[key] = rule
@@ -99,7 +100,8 @@ def main(argv=None):
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--root", default="features", type=pathlib.Path)
     sub = parser.add_subparsers(dest="verb", required=True)
-    sub.add_parser("list")
+    lister = sub.add_parser("list", help="list [word]: rules whose file path or id has the word")
+    lister.add_argument("word", nargs="?", default="")
     prove = sub.add_parser("prove", help="prove <id> -- <command>, or prove <id> --file <report>")
     prove.add_argument("id")
     prove.add_argument("--file")
@@ -122,7 +124,10 @@ def main(argv=None):
         bad = {}
         for key, why in problems(rules, proofs, today):
             bad.setdefault(key, why)
+        word = args.word.lower()
         for key, rule in rules.items():
+            if word not in key.lower() and word not in rule["path"].lower():
+                continue
             state = "draft" if "@draft" in rule["tags"] else bad.get(key, "proven")
             print(f"{key}\t{state}\t{rule['title']}")
         return 0

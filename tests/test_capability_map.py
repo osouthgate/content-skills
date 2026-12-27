@@ -87,6 +87,14 @@ class CapabilityMapTest(unittest.TestCase):
         self.assertEqual(code, 1)
         self.assertIn("0 agreed, 0 problems", out)
 
+    def test_list_gives_only_the_rules_asked_for(self):
+        self.write("Feature: T\n  @id:assign\n  Rule: Only a member gets a task\n", "tasks.feature")
+        for word in ("tasks", "assign"):
+            out = self.run_map("list", word)[1]
+            self.assertIn("assign", out)
+            self.assertNotIn("find", out)
+        self.assertIn("find", self.run_map("list")[1])
+
     def test_duplicate_or_missing_ids_are_refused(self):
         self.write(FIND, "copy.feature")
         self.assertIn("used twice", self.run_map("check")[1])

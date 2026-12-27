@@ -21,24 +21,29 @@ Feature: Search
 
   @id:search.find
   Rule: A member finds a page by a word in its title
-    Example: one match
-      Given a page called "Holiday rota"
-      When a member searches for "rota"
-      Then that page is the first result
 
   @id:search.speed @sla @source:RFP-5.2 @max-age:30
   Rule: Search answers in under 2 seconds for 95% of requests at 100 users
 ```
 
-One rule is one thing a person would notice. Write it in the person's words.
+One rule is one line, in the person's words. The test holds the detail. Add an
+`Example:` below a rule only when the person wants those words agreed too.
 `@draft` = not agreed yet, so no proof is needed.
+
+## Which rules to write
+
+Rules are optional. Write one only if the person would be upset when it broke
+without a warning, or a client, an SLA, money or security depends on it. All other
+work has only tests. Never delete a rule because its test passes: delete it when
+the feature goes, in the same change, with the person's yes. Do not make an archive.
 
 ## Work
 
 The script is `scripts/capmap.py`, beside this file.
 
-1. **Find** the rule for the change: `capmap.py list`. A change with no visible
-   behaviour (wording, refactor) needs no rule.
+1. **Find** the rule for the change: `capmap.py list <word>` (part of a file path
+   or id). Do not read all the `.feature` files. A change with no visible behaviour
+   (wording, refactor) needs no rule.
 2. **New or changed words:** show the person the exact words and wait for a yes.
    Never change, remove or weaken an agreed rule without one. A protected subject
    (money, data deletion, security, legal text) always goes to the person.
@@ -57,7 +62,7 @@ its words, `@source:<line in the contract or RFP>`, and proof. Proof older than
 
 ## New project
 
-Ask the person for three to ten things the product must do. Write only those, as
+Ask the person for three to ten things that must not break. Write only those, as
 `@draft` until they agree. Do not invent rules from the code and call them agreed.
 
 To add the check to CI, read `assets/ci.yml`.

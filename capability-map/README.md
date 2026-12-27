@@ -2,7 +2,8 @@
 
 A very light map of what your product promises.
 
-- The map is your `.feature` files. One `Rule` is one capability.
+- The map is your `.feature` files. One `Rule` line is one capability. Examples are optional.
+- Write rules only for what matters. All other work has only tests.
 - Each agreed rule has proof: a test command that passed, or a dated report.
 - An SLA is a rule with a number, a source line and a proof date.
 - One check fails on missing proof, stale proof, and changed or removed rules.
@@ -15,7 +16,7 @@ design or build, so use it next to whatever skills you use for that.
 ```
 
 ```bash
-python3 scripts/capmap.py list
+python3 scripts/capmap.py list search
 python3 scripts/capmap.py prove search.find -- pytest tests/test_search.py::test_find
 python3 scripts/capmap.py prove search.speed --file reports/load-test.md
 python3 scripts/capmap.py check --run --base origin/main
@@ -25,6 +26,8 @@ Python 3.9 or newer. No packages.
 
 ## Limits
 
+- The check guards the words of a rule, not its test. A weaker test still
+  passes. Read test changes in review.
 - A passing command proves only what the test checks. A command that runs no
   tests also passes. See the test fail first.
 - A `--file` report is checked for presence, words and age, not for content.
