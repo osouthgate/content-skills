@@ -76,14 +76,15 @@ yet a positive-price invoice need not test how a refund is formatted.
    is vacuous, show the kept test asserts the intended obligation and kills its
    discriminating mutation anyway; do not infer protection from the vacuous
    test's green result.
-5. Decide. Delete or merge only after all obligations map to kept tests of
-   equal protection. Otherwise improve the caller test if that is a better
-   design, or keep the inner test. Fast pure-function tables, property tests,
-   edge combinations and fault-injection fixtures are often better proof than
-   an expensive caller suite with coarser assertions. Keep them where
-   replacement would lose precision, exhaustive coverage, reliability, or
-   disproportionate time/cost. Public exports and dynamic callers count too;
-   lack of a static caller is not by itself permission to delete.
+5. Decide. When all obligations map to kept tests of equal protection, delete
+   the inner test. Speed or easier debugging does not justify a second copy.
+   When a case has no cover and a user can reach it with a normal input, add it
+   to the caller test and prove it; until then keep the inner test. Keep the
+   inner test for cases that are hard to reach through the caller: fault
+   injection, a parser, a property test, or a table of so many inputs that the
+   caller's tests would check fewer of them or cost much more. A caller test
+   that fails at random is not cover. Public exports and dynamic callers count
+   too; lack of a static caller is not by itself permission to delete.
 
 ### Example: one broad failure is a false match
 
@@ -127,7 +128,7 @@ feature is broken for another reason.
 
 | Edit 1 (breaks it) | Edit 2 (survives it) | Action |
 |---|---|---|
-| fails | passes | Keep by default. Delete only if equivalent case-specific protection is proved in the final kept set. |
+| fails | passes | Keep, unless it tests inner code and the final kept set is proved to cover every case. Then delete it. |
 | fails | fails | Investigate implementation coupling; prefer rewrite without losing the obligation. |
 | passes | passes | Investigate whether the mutation reaches the case. Rewrite a weak assertion; delete only with equivalent proof or authorized retirement. |
 | passes | fails | Investigate or rewrite. Failure on an internal refactor does not by itself prove the behaviour is dispensable. |
