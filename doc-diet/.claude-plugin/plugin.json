@@ -1,7 +1,7 @@
 {
   "name": "doc-diet",
   "description": "Audit and trim documentation. Check setup steps against the product, flag unverified claims, protect decisions and measure each cut.",
-  "version": "0.2.0",
+  "version": "0.3.0",
   "author": {
     "name": "Oliver Southgate",
     "url": "https://github.com/osouthgate"

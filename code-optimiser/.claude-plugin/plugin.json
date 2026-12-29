@@ -1,7 +1,7 @@
 {
   "name": "code-optimiser",
   "description": "Investigate slow code, caching and OWASP signals. Trace data access through helpers, compare work at two sizes and verify the result after each fix.",
-  "version": "0.2.0",
+  "version": "0.2.1",
   "author": {
     "name": "Oliver Southgate",
     "url": "https://github.com/osouthgate"

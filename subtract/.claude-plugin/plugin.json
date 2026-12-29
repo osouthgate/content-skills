@@ -1,7 +1,7 @@
 {
   "name": "subtract",
   "description": "Make a code base smaller and simpler without changing behaviour: find duplicate, dead and forwarding code, check the git history before each deletion, and keep a cut only if reading gets easier.",
-  "version": "0.1.0",
+  "version": "0.1.1",
   "author": {
     "name": "Oliver Southgate",
     "url": "https://github.com/osouthgate"
