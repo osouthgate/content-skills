@@ -1,9 +1,11 @@
 """ratchet-loop must undo its own commit only. Each test runs the real script on a scratch repository."""
+import os
 from pathlib import Path
 import subprocess
 import sys
 import tempfile
 import unittest
+from unittest import mock
 
 SCRIPT = Path(__file__).resolve().parents[1] / "ratchet-loop/skills/ratchet-loop/scripts/ratchet.py"
 CANARY = "bytes that are not from the loop\n"
@@ -113,6 +115,18 @@ class RatchetTest(unittest.TestCase):
         self.assertTrue((self.work / "cache/a").exists())
         self.assertTrue((self.work / "report.txt").exists())
         self.ratchet("baseline", self.run_folder, "1", "1", "--allow", "*", stops=True)
+
+    def test_git_settings_of_the_caller_do_not_redirect_the_loop(self):
+        self.baseline()
+        self.target.write_text("2\n")
+        first = {"GIT_DIR": str(self.repo / ".git"), "GIT_WORK_TREE": str(self.repo),
+                 "GIT_INDEX_FILE": str(self.repo / ".git/index")}
+        index = (self.repo / ".git/index").read_bytes()
+        with mock.patch.dict(os.environ, first):
+            self.ratchet("commit", self.run_folder, "x")
+            self.ratchet("discard", self.run_folder, "0", "1")
+        self.assertEqual(self.target.read_text(), "1\n")
+        self.assertEqual((self.repo / ".git/index").read_bytes(), index)
 
     def test_a_run_can_continue_after_a_crash(self):
         self.baseline()
