@@ -97,8 +97,9 @@ each verdict, name the source: `installed`, `pulled in` or `short check`.
    time, follow the changed instructions, and go to step 5. For all other PRs:
    - Run the repo's full check command. Compare the counts with the PR. If some
      tests run only for one kind of user, run them as each.
-   - If a test fails one time, do not run it again until it is green. Run it 10
-     more times, here and on main, and report both counts.
+   - If a test fails one time, do not run it again until it is green. Run it 60
+     more times, here and on main, and report both counts. Fewer runs often miss
+     a test that fails 5 times in 100.
    - If other PRs are open, merge them in a copy and run the checks. Two PRs can
      each pass and fail together. That fault blocks the PR that merges second.
      Tell both builders.
