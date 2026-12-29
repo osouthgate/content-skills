@@ -19,7 +19,6 @@ from __future__ import annotations
 import argparse
 import base64
 import hashlib
-import ipaddress
 import json
 import math
 import os
@@ -29,14 +28,16 @@ import subprocess
 import sys
 import tempfile
 from pathlib import Path
-from urllib.parse import urlsplit
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from yt_transcribe import (  # noqa: E402
     MEDIA_SUFFIXES,
+    check_ollama_host,
     default_output_dir,
     ensure_module,
     ffmpeg_executable,
+    ollama_request,
+    resolve_ollama_model,
     resolve_output_dir,
     sanitize_filename,
     video_id_from,
@@ -195,24 +196,11 @@ def said_near(lines: list[tuple[float, str]], start: float, end: float) -> list[
     return [f"[{clock(t)[:8]}] {text}" for t, text in lines if start - 10 <= t < end]
 
 
-def is_this_machine(url: str) -> bool:
-    host = urlsplit(url).hostname or ""
-    try:
-        return host == "localhost" or ipaddress.ip_address(host).is_loopback
-    except ValueError:
-        return False
-
-
 def draft(image: Path, model: str, host: str) -> str:
-    session = ensure_module("requests").Session()
-    session.trust_env = not is_this_machine(host)  # a proxy setting must not carry the frames off this machine
-    response = session.post(f"{host.rstrip('/')}/api/generate", timeout=600, allow_redirects=False, json={
+    answer = ollama_request("POST", host, "/api/generate", timeout=600, json={
         "model": model, "prompt": DRAFT_PROMPT, "stream": False,
         "images": [base64.b64encode(image.read_bytes()).decode()]})
-    if 300 <= response.status_code < 400:
-        raise RuntimeError(f"{host} answered with a redirect. It was not followed, so the frame went to no other place.")
-    response.raise_for_status()
-    return response.json().get("response", "").strip()
+    return answer.get("response", "").strip()
 
 
 def notes(title: str, link: str, frames: list[dict], lines, length: float, settings: dict, drafts: dict[str, str]) -> str:
@@ -296,7 +284,7 @@ def parse_args(argv=None) -> argparse.Namespace:
     parser.add_argument("--max-frames", type=count, default=150, help="Stop after this many distinct frames. Default 150.")
     parser.add_argument("--crop", default="", help="ffmpeg crop w:h:x:y for the slide area, to ignore a speaker or webcam.")
     parser.add_argument("--describe", choices=["none", "ollama"], default="none", help="ollama: a local vision model drafts each frame.")
-    parser.add_argument("--ollama-model", default="gemma4", help="Local vision model for --describe ollama. Default gemma4.")
+    parser.add_argument("--ollama-model", default="gemma4", help="Local vision model for --describe ollama. Default gemma4. Cloud models are refused.")
     parser.add_argument("--ollama-host", default="http://127.0.0.1:11434")
     parser.add_argument("--allow-remote-ollama", action="store_true", help="Let --ollama-host be another machine. The frames are sent to it.")
     args = parser.parse_args(argv)
@@ -305,16 +293,17 @@ def parse_args(argv=None) -> argparse.Namespace:
     if args.max_gap < 1 / args.fps:
         parser.error("--max-gap is shorter than the time between two samples (1 / --fps)")
     if args.describe == "ollama":
-        url = args.ollama_host
-        if not re.match(r"https?://[^@\\\s]+$", url) or not urlsplit(url).hostname:
-            parser.error("--ollama-host must be an http:// or https:// URL with no user name")
-        if not is_this_machine(url) and not args.allow_remote_ollama:
-            parser.error("--ollama-host is another machine, and the frames would be sent to it. Add --allow-remote-ollama to permit that")
+        check_ollama_host(parser, args, "frames")
     return args
 
 
 def main(argv=None) -> int:
     args = parse_args(argv)
+    if args.describe == "ollama":
+        try:
+            args.ollama_model = resolve_ollama_model(args.ollama_model, args.ollama_host)  # refuses a cloud model
+        except RuntimeError as error:
+            raise SystemExit(f"error: {error}") from None
     output_dir = resolve_output_dir(args.output_dir)
     output_dir.mkdir(parents=True, exist_ok=True)
     # Everything of this run is in its own folder until the result is complete, and only that folder is removed.

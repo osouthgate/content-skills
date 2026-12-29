@@ -12,6 +12,7 @@ from __future__ import annotations
 import argparse
 import datetime as dt
 import importlib
+import ipaddress
 import json
 import os
 import re
@@ -22,7 +23,7 @@ import tempfile
 from getpass import getpass
 from pathlib import Path
 from typing import Any
-from urllib.parse import parse_qs, urlparse
+from urllib.parse import parse_qs, urlparse, urlsplit
 
 
 DEPENDENCIES = {
@@ -307,15 +308,51 @@ def transcribe_local_media(
         return "\n\n".join(parts).strip()
 
 
-def resolve_ollama_model(model: str, host: str) -> str:
-    requests = ensure_module("requests")
-    if model != "auto":
-        return model
+def is_this_machine(url: str) -> bool:
+    host = urlsplit(url).hostname or ""
+    try:
+        return host == "localhost" or ipaddress.ip_address(host).is_loopback
+    except ValueError:
+        return False
 
-    response = requests.get(f"{host.rstrip('/')}/api/tags", timeout=20)
+
+def check_ollama_host(parser: argparse.ArgumentParser, args: argparse.Namespace, what: str) -> None:
+    """Stop before any work if the Ollama host is not a plain URL, or is another machine that the user did not permit."""
+    url = args.ollama_host
+    try:
+        parts = urlsplit(url)
+        parts.port  # raises ValueError if it is not a port number
+        valid = re.fullmatch(r"(?i)https?://[^@\\\s]+", url) and parts.hostname
+    except ValueError:
+        valid = False
+    if not valid:
+        parser.error("The Ollama host must be an http:// or https:// URL with no user name")
+    if parts.hostname in ("0.0.0.0", "::"):  # a server listens there on every address: call it on loopback
+        args.ollama_host = url = url.replace("0.0.0.0", "127.0.0.1", 1).replace("[::]", "[::1]", 1)
+    if not is_this_machine(url) and not args.allow_remote_ollama:
+        parser.error(
+            f"The Ollama host ({parts.netloc}) is not localhost or a full loopback address such as 127.0.0.1, "
+            f"so the {what} could go to another machine. Add --allow-remote-ollama to permit that"
+        )
+
+
+def ollama_request(method: str, host: str, path: str, **options: Any) -> Any:
+    """Call Ollama and return its JSON. The request goes to that host only."""
+    session = ensure_module("requests").Session()
+    session.trust_env = not is_this_machine(host)  # a proxy setting must not carry the data off this machine
+    response = session.request(method, f"{host.rstrip('/')}{path}", allow_redirects=False, **options)
+    if 300 <= response.status_code < 400:
+        raise RuntimeError(f"{host} answered with a redirect. It was not followed, so nothing went to another place.")
     response.raise_for_status()
-    model_items = response.json().get("models", [])
-    models = [item for item in model_items if item.get("name")]
+    return response.json()
+
+
+def is_cloud_model(item: dict[str, Any]) -> bool:
+    """Ollama sends the data for these models to ollama.com, also when Ollama itself is on this machine."""
+    return bool(item.get("remote_host")) or item["name"].lower().endswith((":cloud", "-cloud"))
+
+
+def smallest_model(models: list[dict[str, Any]]) -> str:
     if not models:
         raise RuntimeError(
             "Ollama is running, but no local models were found. Pull one first, "
@@ -334,16 +371,39 @@ def resolve_ollama_model(model: str, host: str) -> str:
     return sorted(models, key=score)[0]["name"]
 
 
-def summarize_with_ollama(text: str, model: str, host: str) -> tuple[str, str]:
-    requests = ensure_module("requests")
-    resolved_model = resolve_ollama_model(model, host)
+def resolve_ollama_model(model: str, host: str, allow_cloud: bool = False) -> str:
+    """Return the model to use. Stop if it is a cloud model that the user did not permit."""
+    model_items = ollama_request("GET", host, "/api/tags", timeout=20).get("models", [])
+    models = [item for item in model_items if item.get("name")]
+    if model == "auto":
+        model = smallest_model([item for item in models if allow_cloud or not is_cloud_model(item)])
+
+    listed = [item for item in models if item["name"].lower() in (model.lower(), f"{model.lower()}:latest")]
+    if any(is_cloud_model(item) for item in [{"name": model}, *listed]):
+        if not allow_cloud:
+            raise RuntimeError(
+                f"{model} is a cloud model: Ollama would send the data to ollama.com. Use a local model. "
+                "Only yt_transcribe.py can permit a cloud model, with --allow-remote-ollama."
+            )
+        print(f"The model {model} runs at ollama.com. The transcript is sent there.", file=sys.stderr)
+    elif not listed:
+        raise RuntimeError(f"Ollama has no model with the name {model}. Use a name that `ollama list` shows.")
+    return model
+
+
+def summarize_with_ollama(text: str, model: str, host: str, allow_cloud: bool) -> tuple[str, str]:
+    if not is_this_machine(host):
+        print(f"Sending the transcript to another machine: {urlsplit(host).netloc}", file=sys.stderr)
+    resolved_model = resolve_ollama_model(model, host, allow_cloud)
     prompt = (
         "Summarize this transcript in a useful, concise way. Include key points, "
         "decisions, action items, and notable quotes when present.\n\n"
         f"Transcript:\n{text}"
     )
-    response = requests.post(
-        f"{host.rstrip('/')}/api/chat",
+    data = ollama_request(
+        "POST",
+        host,
+        "/api/chat",
         json={
             "model": resolved_model,
             "stream": False,
@@ -351,8 +411,6 @@ def summarize_with_ollama(text: str, model: str, host: str) -> tuple[str, str]:
         },
         timeout=300,
     )
-    response.raise_for_status()
-    data = response.json()
     return data.get("message", {}).get("content", "").strip(), resolved_model
 
 
@@ -464,7 +522,7 @@ def summarize_transcript(
     print(f"Summarizing with {args.summarizer}...", file=sys.stderr)
     if args.summarizer == "ollama":
         summary, resolved_model = summarize_with_ollama(
-            transcript, args.ollama_model, args.ollama_host
+            transcript, args.ollama_model, args.ollama_host, args.allow_remote_ollama
         )
         metadata["summary_model"] = f"ollama:{resolved_model}"
         return summary
@@ -512,12 +570,17 @@ def parse_args() -> argparse.Namespace:
     parser.add_argument(
         "--ollama-model",
         default="auto",
-        help="Ollama model for summaries, or 'auto' to pick a local model.",
+        help="Ollama model for summaries, or 'auto' to pick a small one. Cloud models need --allow-remote-ollama.",
     )
     parser.add_argument(
         "--ollama-host",
         default=os.getenv("OLLAMA_HOST", "http://localhost:11434"),
-        help="Ollama host URL.",
+        help="Ollama URL on this machine. Default: OLLAMA_HOST, or http://localhost:11434.",
+    )
+    parser.add_argument(
+        "--allow-remote-ollama",
+        action="store_true",
+        help="Permit another machine as the Ollama host, and Ollama cloud models. The transcript is sent there.",
     )
     parser.add_argument(
         "--openai-summary-model",
@@ -570,7 +633,10 @@ def parse_args() -> argparse.Namespace:
             f"Defaults to {default_output_dir()}."
         ),
     )
-    return parser.parse_args()
+    args = parser.parse_args()
+    if args.summary and not args.transcribe_only and args.summarizer == "ollama":
+        check_ollama_host(parser, args, "transcript")
+    return args
 
 
 def main() -> int:
