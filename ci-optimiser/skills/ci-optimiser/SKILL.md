@@ -82,7 +82,8 @@ node SKILL/scripts/diff-guard.ts tests --before junit-before --after junit-after
   that attempt, and it counts on the day it ran. `pull` also lists the 30 days
   before `--since`, to find old runs that ran again. When attempts or jobs are
   missing, `report` says that costs are a lower bound: repeat that with any
-  cost you quote. `compare` refuses a run with only part of its jobs.
+  cost you quote. An attempt that GitHub does not return stays in the ledger as a
+  gap, and each pull tries it again. `compare` refuses windows that a gap touches.
 - A ledger with two repositories needs `--repo` for `report` and `compare`.
 - `import <dir>` is for a session with no token but GitHub MCP tools: save the
   runs list as `runs.json` (`{ "workflow_runs": [...] }`) and each run's jobs as

@@ -63,6 +63,7 @@ import {
   coverageGaps,
   formatDay,
   jobsTotal,
+  isPartial,
   mayRepeatJobs,
   mergeDay,
   normaliseRun,
@@ -72,6 +73,7 @@ import {
   renderReport,
   repoOf,
   runKey,
+  unreadRun,
 } from "./ledger-lib.ts";
 
 const args = process.argv.slice(2);
@@ -257,8 +259,10 @@ async function pull(): Promise<void> {
   const since = sinceDate(flag("--since"));
   const workflow = flag("--workflow");
   const auth = token();
-  // A rerun's line from before attempts were split is read again: it may repeat jobs.
-  const known = new Set(loadLedger().filter((r) => !mayRepeatJobs(r)).map((r) => r.key));
+  // Read again a line with a gap, and a rerun's line from before attempts were split: it may repeat jobs.
+  const ledger = loadLedger();
+  const held = new Set(ledger.filter((r) => !r.unread).map((r) => r.key));
+  const known = new Set(ledger.filter((r) => !isPartial(r) && !mayRepeatJobs(r)).map((r) => r.key));
   const base = workflow
     ? `https://api.github.com/repos/${repo}/actions/workflows/${encodeURIComponent(workflow)}/runs`
     : `https://api.github.com/repos/${repo}/actions/runs`;
@@ -291,9 +295,11 @@ async function pull(): Promise<void> {
   const gone: string[] = [];
   for (const { run, attempt } of fresh) {
     const at = `https://api.github.com/repos/${repo}/actions/runs/${run.id}/attempts/${attempt}`;
+    let found: RawRun | undefined = attempt === run.run_attempt ? run : undefined;
     try {
       // The list shows only the latest attempt. Each line keeps the run's own creation time.
-      const [r] = attempt === run.run_attempt ? [run] : parseRuns({ workflow_runs: [await getJson(at, auth)] });
+      found ??= parseRuns({ workflow_runs: [await getJson(at, auth)] })[0];
+      const r = found;
       if (!r) throw new Error(`GitHub attempt ${runKey(run.id, attempt)}: not a workflow run`);
       const jobs: RawJob[] = [];
       let total = 0;
@@ -306,14 +312,17 @@ async function pull(): Promise<void> {
       out.push(normaliseRun({ ...r, created_at: run.created_at, html_url: runUrl(repo, r) }, jobs, total));
     } catch (err) {
       if (!(err instanceof HttpError && err.status === 404)) throw err;
-      gone.push(runKey(run.id, attempt));
+      const key = runKey(run.id, attempt);
+      gone.push(key);
+      // Keep the gap in the ledger, but never in place of times that were read before.
+      if (!held.has(key)) out.push(unreadRun({ ...(found ?? run), created_at: run.created_at, html_url: runUrl(repo, run) }, attempt, found !== undefined));
     }
   }
   const w = writeRuns(out);
   console.log(`ci-ledger pull: ${runs.length} completed runs since ${since}, ${fresh.length} new; ${w.added} lines added in ${w.files} day files (${LEDGER}).`);
   const partial = out.filter((r) => r.jobsTotal !== undefined).map((r) => r.key);
   if (partial.length) console.error(`ci-ledger pull: INCOMPLETE. Read only the first 1,000 jobs of ${partial.join(", ")}; those lines are marked.`);
-  if (gone.length) console.error(`ci-ledger pull: INCOMPLETE. GitHub no longer has ${gone.join(", ")} (run:attempt).`);
+  if (gone.length) console.error(`ci-ledger pull: INCOMPLETE. GitHub did not return ${gone.join(", ")} (run:attempt); the ledger marks each as a gap, and the next pull tries again.`);
   if (partial.length || gone.length) process.exitCode = 3;
   if (capped.length) {
     console.error(`ci-ledger pull: INCOMPLETE. GitHub returned its 1,000-run cap for ${capped.join(", ")}; pull those days per workflow (--workflow).`);
@@ -321,7 +330,8 @@ async function pull(): Promise<void> {
     return;
   }
   // A pull that listed every run is recorded: `compare` uses it to know the windows had settled.
-  // Gaps in one run do not stop this, because the ledger itself shows them.
+  // A gap in one run does not stop this: its line stays marked, and `compare` refuses the windows
+  // it touches, so the other windows stay usable.
   const state: PullState = { pulledAt: new Date().toISOString().replace(/\.\d+Z$/, "Z"), since, workflow: workflow ?? null, repo: repo.toLowerCase() };
   mkdirSync(REPORT_DIR, { recursive: true });
   writeFileSync(PULL_STATE, JSON.stringify(state) + "\n");

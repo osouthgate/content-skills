@@ -206,6 +206,8 @@ export interface LedgerRun {
   carriedJobs?: number;
   /** Set only when GitHub has more jobs than were read, so every total here is too low. */
   jobsTotal?: number;
+  /** Set when GitHub did not return the attempt. It holds no times, and each pull tries it again. */
+  unread?: true;
 }
 
 function toLedgerJob(v: unknown): LedgerJob | null {
@@ -267,6 +269,7 @@ function toLedgerRun(v: unknown): LedgerRun | null {
     url: str(v.url),
     ...(num(v.carriedJobs) === null ? {} : { carriedJobs: num(v.carriedJobs)! }),
     ...(num(v.jobsTotal) === null ? {} : { jobsTotal: num(v.jobsTotal)! }),
+    ...(v.unread === true ? { unread: true as const } : {}),
   };
 }
 
@@ -336,6 +339,29 @@ export function normaliseRun(run: RawRun, listed: RawJob[], total = 0, stepFloor
   };
 }
 
+/**
+ * The line for an attempt that GitHub did not return, so the gap stays in the ledger. `known` is
+ * false when even its start is unknown: then it ran some time before the run's latest attempt.
+ */
+export function unreadRun(run: RawRun, attempt: number, known: boolean): LedgerRun {
+  const line = normaliseRun({ ...run, run_attempt: attempt }, []);
+  return {
+    ...line, conclusion: known ? line.conclusion : null, startedAt: known ? line.startedAt : null,
+    completedAt: known ? line.completedAt : run.run_started_at, wallSeconds: null, queueSeconds: null, unread: true,
+  };
+}
+
+/** True when some of the attempt's jobs are not in the line, so its times cannot be used. */
+export function isPartial(r: LedgerRun): boolean {
+  return r.unread === true || r.jobsTotal !== undefined;
+}
+
+/** True when the attempt ran in the window, or can have: a lost attempt may have no start time. */
+export function mayBeIn(r: LedgerRun, w: { from: string; to: string }): boolean {
+  if (r.unread && r.attempt > 1 && !r.startedAt) return r.createdAt < w.to && (r.completedAt ?? w.from) >= w.from;
+  return ranAt(r) >= w.from && ranAt(r) < w.to;
+}
+
 /** When the attempt ran. A rerun keeps its run's creation time, which can be 30 days earlier. */
 export function ranAt(r: Pick<LedgerRun, "attempt" | "createdAt" | "startedAt">): string {
   return r.attempt > 1 && r.startedAt ? r.startedAt : r.createdAt;
@@ -360,6 +386,8 @@ export function coverageGaps(runs: LedgerRun[], all: LedgerRun[] = runs): string
   const repeated = runs.filter(mayRepeatJobs).length;
   const out: string[] = [];
   if (missing.size) out.push(`${missing.size} earlier attempt(s) are not in the ledger, so costs and failures are a lower bound. Pull again to add them.`);
+  const unread = runs.filter((r) => r.unread).length;
+  if (unread) out.push(`${unread} attempt(s) could not be read from GitHub, so costs and failures are a lower bound. Each pull that covers them tries again.`);
   if (partial) out.push(`${partial} run(s) hold only part of their jobs, so costs are a lower bound.`);
   if (repeated) out.push(`${repeated} rerun(s) were read before reruns were split, so jobs that did not run again may be counted twice. Pull again to correct them.`);
   return out;
@@ -644,7 +672,7 @@ export function renderReport(
     "",
   );
 
-  const gaps = coverageGaps(cur, runs);
+  const gaps = coverageGaps(runs.filter((r) => mayBeIn(r, win)), runs);
   if (gaps.length) out.push("**Not complete:**", "", ...gaps.map((g) => `- ${g}`), "");
 
   const byWorkflow = new Map<string, LedgerRun[]>();

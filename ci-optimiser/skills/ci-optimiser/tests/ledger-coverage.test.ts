@@ -119,14 +119,50 @@ test("lines from before attempts were split are read again, and until then the r
   assert.deepEqual(lines().map((r) => [r.key, r.jobSeconds]), [["7:1", 360], ["7:2", 60]]);
 });
 
-test("an attempt GitHub no longer has is reported as a gap", (t) => {
-  const { serve, ledger } = setup(t);
-  const [first, second] = [daysAgo(1), daysAgo(1, 1000)];
-  serve({ runs: [run("o/a", 7, 2, first, second)], "/repos/o/a/actions/runs/7/attempts/2/jobs": [job("test", second, 60)] });
-  const pulled = ledger("pull", "--repo", "o/a");
-  assert.equal(pulled.status, 3);
-  assert.match(pulled.stderr, /INCOMPLETE.*7:1/);
-  assert.match(ledger("report").stdout, /1 earlier attempt.*lower bound/);
+const around = (from: number, middle: number, to: number) => ["--event", "push", "--before", `${daysAgo(from)}..${daysAgo(middle)}`, "--after", `${daysAgo(middle)}..${daysAgo(to)}`];
+
+test("an attempt that GitHub does not return stays a gap until it can be read", (t) => {
+  const { serve, ledger, lines } = setup(t);
+  const runs = [run("o/a", 7, 1, daysAgo(2)), run("o/a", 8, 1, daysAgo(12)), { ...run("o/a", 9, 1, daysAgo(2)), name: "Docs", path: ".github/workflows/docs.yml" }];
+  const api = {
+    runs,
+    "/repos/o/a/actions/runs/8/attempts/1/jobs": [job("test", runs[1]!.created_at, 60)],
+    "/repos/o/a/actions/runs/9/attempts/1/jobs": [job("links", runs[2]!.created_at, 60)],
+  };
+  serve(api);
+  for (let i = 0; i < 2; i++) {
+    const pulled = ledger("pull", "--since", "20d", "--repo", "o/a");
+    assert.equal(pulled.status, 3, "a second pull is not complete either");
+    assert.match(pulled.stderr, /INCOMPLETE.*7:1/);
+  }
+  assert.match(ledger("report", "--days", "5").stdout, /1 attempt.*could not be read.*lower bound/);
+  for (const job of ["test", "gone"]) {
+    const blocked = ledger("compare", "--job", job, ...around(6, 4, 1));
+    assert.equal(blocked.status, 2, blocked.stdout);
+    assert.match(blocked.stderr, /7:1/);
+  }
+  assert.equal(ledger("compare", "--job", "test", ...around(15, 11, 6)).status, 3, "a window without the gap is only short of runs");
+  assert.equal(ledger("compare", "--job", "links", ...around(6, 4, 1)).status, 3, "a gap in one workflow does not block another");
+  serve({ ...api, "/repos/o/a/actions/runs/7/attempts/1/jobs": [job("test", runs[0]!.created_at, 120)] });
+  assert.equal(ledger("pull", "--since", "20d", "--repo", "o/a").status, 0);
+  assert.deepEqual(lines().filter((r) => r.runId === 7).map((r) => [r.key, r.jobSeconds, r.unread]), [["7:1", 120, undefined]]);
+  assert.doesNotMatch(ledger("report", "--days", "5").stdout, /lower bound/);
+  assert.equal(ledger("compare", "--job", "test", ...around(6, 4, 1)).status, 3);
+});
+
+test("a lost middle attempt blocks each window that it can have run in, and an old line is kept", (t) => {
+  const { serve, ledger, lines } = setup(t);
+  const [created, last] = [daysAgo(10), daysAgo(2)];
+  const at = "/repos/o/a/actions/runs/7/attempts";
+  serve({
+    runs: [run("o/a", 7, 3, created, last)],
+    [`${at}/1`]: run("o/a", 7, 1, created), [`${at}/1/jobs`]: [job("test", created, 60)], [`${at}/3/jobs`]: [job("test", last, 60)],
+  });
+  assert.equal(ledger("pull", "--since", "20d", "--repo", "o/a").status, 3);
+  assert.deepEqual(lines().map((r) => [r.key, r.unread ?? false]), [["7:1", false], ["7:2", true], ["7:3", false]]);
+  assert.match(ledger("compare", "--job", "test", ...around(7, 5, 3)).stderr, /7:2|no job/);
+  assert.match(ledger("report", "--days", "4").stdout, /1 attempt.*could not be read/);
+  assert.equal(ledger("compare", "--job", "test", ...around(20, 15, 11)).stderr.includes("7:2"), false);
 });
 
 test("a run with more jobs than the pull reads is marked, and compare refuses it", (t) => {
@@ -140,6 +176,9 @@ test("a run with more jobs than the pull reads is marked, and compare refuses it
   const pulled = ledger("pull", "--since", "8d", "--repo", "o/a");
   assert.equal(pulled.status, 3);
   assert.match(pulled.stderr, /INCOMPLETE.*20:1/);
+  const again = ledger("pull", "--since", "8d", "--repo", "o/a");
+  assert.equal(again.status, 3, "a second pull is not complete either");
+  assert.match(again.stderr, /INCOMPLETE.*20:1/);
   assert.deepEqual(lines().map((r) => [r.key, r.jobs.length, r.jobsTotal]), [["21:1", 1, undefined], ["20:1", 1000, 1001]]);
   assert.match(ledger("report", "--days", "8").stdout, /1 run.*part of their jobs.*lower bound/);
   const compared = ledger("compare", "--job", "test 0", "--event", "push", "--before", `${daysAgo(7)}..${daysAgo(4.5)}`, "--after", `${daysAgo(4.5)}..${daysAgo(3)}`);
