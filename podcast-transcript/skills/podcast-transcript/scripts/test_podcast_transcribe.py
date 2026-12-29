@@ -2,10 +2,18 @@
 
 from __future__ import annotations
 
+import contextlib
 import importlib.util
+import io
 import json
+import os
+import shutil
+import socket
+import subprocess
 import tempfile
+import threading
 import unittest
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from unittest import mock
 
@@ -152,6 +160,240 @@ class ResolverTests(unittest.TestCase):
                     ]
                 )
         download.assert_not_called()
+
+
+CANARY = "CANARY-private-bytes"
+PUBLIC_IP = "93.184.216.34"
+
+
+class FakeInternet:
+    """One loopback server that stands in for public hosts, plus a private canary server.
+
+    Names in `dns` resolve without a network. A connection to PUBLIC_IP goes to the
+    stand-in server. Every other connection is real, so an unsafe fetch reaches the canary.
+    """
+
+    def __init__(self, test: unittest.TestCase) -> None:
+        self.pages: dict[str, tuple[int, dict[str, str], bytes]] = {}
+        self.dns = {"feed.example": [PUBLIC_IP], "cdn.example": [PUBLIC_IP]}
+        self.requests: list[tuple[str, str, dict[str, str]]] = []
+        self.public_port = self._serve(test, self._public_page)
+        self.canary_hits: list[str] = []
+        self.canary_port = self._serve(test, self._canary_page)
+        self.real_connect = socket.create_connection
+        self.real_lookup = socket.getaddrinfo
+        for name, fake in (
+            ("create_connection", self._connect), ("getaddrinfo", self._lookup)
+        ):
+            patcher = mock.patch.object(socket, name, fake)
+            patcher.start()
+            test.addCleanup(patcher.stop)
+
+    def _serve(self, test: unittest.TestCase, page) -> int:
+        class Handler(BaseHTTPRequestHandler):
+            def do_GET(self) -> None:
+                status, headers, body = page(self)
+                self.send_response(status)
+                for key, value in headers.items():
+                    self.send_header(key, value)
+                self.send_header("Content-Length", str(len(body)))
+                self.end_headers()
+                self.wfile.write(body)
+
+            def log_message(self, *_: object) -> None:
+                pass
+
+        server = ThreadingHTTPServer(("127.0.0.1", 0), Handler)
+        threading.Thread(target=server.serve_forever, args=(0.01,), daemon=True).start()
+        test.addCleanup(server.server_close)
+        test.addCleanup(server.shutdown)
+        return server.server_port
+
+    def _public_page(self, handler: BaseHTTPRequestHandler):
+        host = handler.headers["Host"]
+        self.requests.append((host, handler.path, dict(handler.headers)))
+        path = handler.path.removeprefix(f"http://{host}")
+        return self.pages.get(host + path, (404, {}, b""))
+
+    def _canary_page(self, handler: BaseHTTPRequestHandler):
+        self.canary_hits.append(handler.path)
+        return 200, {"Content-Type": "text/plain"}, CANARY.encode()
+
+    def _lookup(self, host, port, *args, **kwargs):
+        if host in self.dns:
+            answers = []
+            for ip in self.dns[host]:
+                answers += self.real_lookup(ip, port, *args, **kwargs)
+            return answers
+        if str(host).endswith(".example"):
+            raise socket.gaierror(socket.EAI_NONAME, "Name or service not known")
+        return self.real_lookup(host, port, *args, **kwargs)
+
+    def _connect(self, address, *args, **kwargs):
+        host, port = address[:2]
+        host = self.dns.get(host, [host])[0]
+        if host == PUBLIC_IP:
+            host, port = "127.0.0.1", self.public_port
+        return self.real_connect((host, port), *args, **kwargs)
+
+
+class UntrustedUrlTests(unittest.TestCase):
+    def setUp(self) -> None:
+        self.net = FakeInternet(self)
+        self.canary_url = f"http://127.0.0.1:{self.net.canary_port}/secret.txt"
+        temp = tempfile.TemporaryDirectory()
+        self.addCleanup(temp.cleanup)
+        self.root = Path(temp.name)
+        clean = {
+            key: value for key, value in os.environ.items()
+            if not key.lower().endswith("_proxy")
+        }
+        patcher = mock.patch.dict(os.environ, clean, clear=True)
+        patcher.start()
+        self.addCleanup(patcher.stop)
+
+    def publish(self, transcript: str = "", audio: str = "") -> None:
+        tags = f'<podcast:transcript url="{transcript}" type="text/plain" />' if transcript else ""
+        tags += f'<enclosure url="{audio}" type="audio/mpeg" />' if audio else ""
+        self.net.pages["feed.example/rss.xml"] = (200, {"Content-Type": "text/xml"}, (
+            '<rss xmlns:podcast="https://podcastindex.org/namespace/1.0"><channel>'
+            f"<title>Show</title><item><title>One</title>{tags}</item></channel></rss>"
+        ).encode())
+
+    def run_cli(self, *arguments: str) -> str:
+        """Run the command and return all that it printed and saved."""
+        printed = io.StringIO()
+        output = self.root / "out"
+        shutil.rmtree(output, ignore_errors=True)
+        with contextlib.redirect_stdout(printed), contextlib.redirect_stderr(printed):
+            try:
+                podcast.main([*arguments, "--output-dir", str(output)])
+            except (RuntimeError, ValueError, OSError) as exc:
+                print(f"Error: {exc}")
+        saved = [path.read_text() for path in output.glob("*")] if output.exists() else []
+        return "\n".join([printed.getvalue(), *saved])
+
+    def assert_refused(self, result: str) -> None:
+        self.assertNotIn(CANARY, result)
+        self.assertEqual(self.net.canary_hits, [])
+        self.assertIn("Error:", result)
+
+    def test_feed_cannot_name_a_local_file(self) -> None:
+        secret = self.root / "secret.txt"
+        secret.write_text(CANARY)
+        self.publish(transcript=secret.as_uri())
+        self.assert_refused(self.run_cli("http://feed.example/rss.xml", "--published-only"))
+
+    def test_feed_cannot_name_a_private_address(self) -> None:
+        port = self.net.canary_port
+        self.net.dns["inside.example"] = ["127.0.0.1"]
+        self.net.dns["mixed.example"] = [PUBLIC_IP, "127.0.0.1"]
+        for host in ("127.0.0.1", "127.1", "2130706433", "0.0.0.0", "localhost",
+                     "[::ffff:127.0.0.1]", "inside.example", "mixed.example"):
+            with self.subTest(host=host):
+                self.publish(transcript=f"http://{host}:{port}/secret.txt")
+                result = self.run_cli("http://feed.example/rss.xml", "--published-only")
+                self.assert_refused(result)
+                self.assertIn("not public", result)
+
+    def test_redirect_cannot_reach_a_private_address(self) -> None:
+        self.publish(transcript="moved.txt")
+        self.net.pages["feed.example/moved.txt"] = (302, {"Location": self.canary_url}, b"")
+        self.assert_refused(self.run_cli("http://feed.example/rss.xml", "--published-only"))
+
+    def test_feed_url_cannot_redirect_to_a_private_address(self) -> None:
+        self.net.pages["feed.example/rss.xml"] = (302, {"Location": self.canary_url}, b"")
+        self.assert_refused(self.run_cli("http://feed.example/rss.xml"))
+
+    def test_audio_cannot_reach_a_file_or_a_private_address(self) -> None:
+        secret = self.root / "secret.mp3"
+        secret.write_text(CANARY)
+        for url in (secret.as_uri(), self.canary_url):
+            with self.subTest(url=url), mock.patch.object(
+                podcast, "resolve_transcriber", return_value="openai"
+            ), mock.patch.object(
+                podcast, "transcribe_media", side_effect=lambda path, *_: path.read_text()
+            ) as provider:
+                self.publish(audio=url)
+                self.assert_refused(self.run_cli("http://feed.example/rss.xml"))
+                provider.assert_not_called()
+
+    def test_name_that_changes_its_address_is_looked_up_once(self) -> None:
+        self.publish(transcript=f"http://rebind.example:{self.net.canary_port}/t.txt")
+        self.net.pages[f"rebind.example:{self.net.canary_port}/t.txt"] = (200, {}, b"Hello")
+        lookups = []
+        lookup = socket.getaddrinfo
+
+        def rebind(host, port, *args, **kwargs):
+            if host == "rebind.example":
+                lookups.append(host)
+                host = PUBLIC_IP if len(lookups) == 1 else "127.0.0.1"
+            return lookup(host, port, *args, **kwargs)
+
+        with mock.patch.object(socket, "getaddrinfo", rebind):
+            result = self.run_cli("http://feed.example/rss.xml", "--published-only")
+        self.assertIn("Hello", result)
+        self.assertEqual(self.net.canary_hits, [])
+
+    def test_user_name_in_a_url_is_refused(self) -> None:
+        self.publish(transcript="http://user:pass@cdn.example/t.txt")
+        result = self.run_cli("http://feed.example/rss.xml", "--published-only")
+        self.assertIn("user name", result)
+
+    def test_public_transcript_and_audio_still_work(self) -> None:
+        self.publish(transcript="t/one.txt")
+        self.net.pages["feed.example/t/one.txt"] = (
+            302, {"Location": "http://cdn.example/one.txt"}, b"")
+        self.net.pages["cdn.example/one.txt"] = (200, {"Content-Type": "text/plain"}, b"Hello")
+        self.assertIn("Hello", self.run_cli("http://feed.example/rss.xml"))
+
+        self.publish(audio="a/one.mp3")
+        self.net.pages["feed.example/a/one.mp3"] = (200, {"Content-Type": "audio/mpeg"}, b"sound")
+        with mock.patch.object(
+            podcast, "resolve_transcriber", return_value="openai"
+        ), mock.patch.object(
+            podcast, "transcribe_media", side_effect=lambda path, *_: "heard " + path.read_text()
+        ):
+            self.assertIn("heard sound", self.run_cli("http://feed.example/rss.xml"))
+
+    def test_proxy_needs_consent_and_still_refuses_private_addresses(self) -> None:
+        self.publish(transcript="t.txt")
+        self.net.pages["feed.example/t.txt"] = (200, {}, b"Hello")
+        proxy = {"http_proxy": f"http://127.0.0.1:{self.net.public_port}"}
+        with mock.patch.dict(os.environ, proxy):
+            result = self.run_cli("http://feed.example/rss.xml", "--published-only")
+            self.assertIn("PODCAST_TRUST_PROXY", result)
+            self.assertEqual(self.net.requests, [])
+        with mock.patch.dict(os.environ, {**proxy, "PODCAST_TRUST_PROXY": "1"}):
+            self.assertIn(
+                "Hello", self.run_cli("http://feed.example/rss.xml", "--published-only")
+            )
+            self.publish(transcript=self.canary_url)
+            self.assert_refused(
+                self.run_cli("http://feed.example/rss.xml", "--published-only")
+            )
+
+    def test_redirect_to_another_origin_drops_the_authorization_header(self) -> None:
+        self.net.pages["feed.example/api"] = (302, {"Location": "http://cdn.example/api"}, b"")
+        self.net.pages["cdn.example/api"] = (200, {}, b"{}")
+        podcast.http_json("http://feed.example/api", headers={"Authorization": "Bearer secret"})
+        sent = {host: headers.get("Authorization") for host, _, headers in self.net.requests}
+        self.assertEqual(sent, {"feed.example": "Bearer secret", "cdn.example": None})
+
+    @unittest.skipUnless(shutil.which("ffmpeg"), "needs ffmpeg")
+    def test_downloaded_playlist_cannot_open_another_file(self) -> None:
+        sound = self.root / "sound.wav"
+        subprocess.run(
+            ["ffmpeg", "-loglevel", "error", "-f", "lavfi", "-i", "sine=d=1", str(sound)],
+            check=True,
+        )
+        work = self.root / "work"
+        work.mkdir()
+        self.assertTrue(podcast.split_media_to_audio_chunks(sound, work, 30))
+        playlist = self.root / "episode.audio"
+        playlist.write_text("ffconcat version 1.0\nfile sound.wav\n")
+        with self.assertRaises(subprocess.CalledProcessError):
+            podcast.split_media_to_audio_chunks(playlist, work, 30)
 
 
 class TranscriberTests(unittest.TestCase):
