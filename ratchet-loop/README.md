@@ -2,7 +2,7 @@
 
 Improve one target against one number, with no person in the loop. Each
 round tries one idea. The change stays only if the number gets strictly
-better. If not, git resets it. The score can only go one way.
+better. If not, git undoes it. The score can only go one way.
 
 ```text
 /ratchet-loop TARGET=src/rank.py GOAL="better ranking" EVAL="python eval.py" DIRECTION=higher CAP=40
@@ -10,13 +10,17 @@ better. If not, git resets it. The score can only go one way.
 
 ## What it does
 
-1. Makes a safe place: a new `ratchet/<tag>` branch, a locked grader
-   (a SHA-256 hash), and held-out cases outside the repo.
-2. Runs the grader once for a baseline, and checks that a bad edit is reset.
-3. Each round: one hypothesis, one commit, one timed eval, then keep or reset.
+1. Makes a safe place: a git worktree of its own next to the repo, on a new
+   `ratchet/<tag>` branch, a locked grader (a SHA-256 hash), and held-out cases
+   outside the repo. Your checkout does not change.
+2. Runs the grader once for a baseline, and checks that a bad edit is undone.
+3. Each round: one hypothesis, one commit, one timed eval, then keep or undo.
+   [`ratchet.py`](skills/ratchet-loop/scripts/ratchet.py) does the git steps.
+   It undoes only the target files. If another file changes, it stops, deletes
+   nothing and shows you the file.
 4. Logs every round to `results.tsv` (keep, discard or crash).
-5. Stops at the round cap, after 8 discards in a row, on a hash mismatch or on
-   a user interrupt.
+5. Stops at the round cap, after 8 discards in a row, on a hash mismatch, on a
+   change that is not from the loop or on a user interrupt.
 6. Runs the winner on the held-out cases and reports overfitting plainly.
 
 ## Which skill do I use?

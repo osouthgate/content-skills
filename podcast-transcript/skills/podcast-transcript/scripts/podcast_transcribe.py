@@ -13,11 +13,15 @@ import base64
 import datetime as dt
 import difflib
 import html
+import http.client
 import importlib
+import ipaddress
 import json
 import os
 import re
 import shutil
+import socket
+import ssl
 import subprocess
 import sys
 import tempfile
@@ -28,7 +32,11 @@ from pathlib import Path
 from typing import Any
 from urllib.error import HTTPError, URLError
 from urllib.parse import parse_qs, quote, urlencode, urljoin, urlparse
-from urllib.request import Request, urlopen
+from urllib.request import (
+    HTTPDefaultErrorHandler, HTTPErrorProcessor, HTTPHandler, HTTPRedirectHandler,
+    HTTPSHandler, OpenerDirector, ProxyHandler, Request, UnknownHandler, build_opener,
+    getproxies, proxy_bypass,
+)
 
 
 DEPENDENCIES = {
@@ -42,6 +50,10 @@ MEDIA_SUFFIXES = {
 }
 TRANSCRIPT_SUFFIXES = {".html", ".htm", ".json", ".md", ".srt", ".txt", ".vtt"}
 PODCAST_TRANSCRIPT_NAMESPACE = "https://podcastindex.org/namespace/1.0"
+# ffmpeg guesses the format from the content. Without this list, a downloaded "audio" file
+# can be a playlist that makes ffmpeg open other files.
+MEDIA_FORMATS = "aac,aiff,amr,asf,avi,caf,flac,matroska,mov,mp3,mpeg,mpegts,ogg,wav"
+NAT64_NETWORK = ipaddress.ip_network("64:ff9b::/96")
 USER_AGENT = "podcast-transcript-skill/1.0 (+https://github.com/osouthgate/content-skills)"
 
 
@@ -75,9 +87,124 @@ def load_dotenv(path: Path) -> None:
             os.environ[key] = value
 
 
+def is_public_address(value: str) -> bool:
+    address = ipaddress.ip_address(value)
+    if address.version == 6:
+        inner = address.ipv4_mapped or address.sixtofour
+        if address in NAT64_NETWORK:
+            inner = ipaddress.ip_address(int(address) & 0xFFFFFFFF)
+        address = inner or address
+    return address.is_global and not address.is_multicast
+
+
+def public_addresses(host: str, port: int) -> list[str]:
+    """Look the host up once and return its addresses, or fail if one is not public."""
+    found = socket.getaddrinfo(host, port, type=socket.SOCK_STREAM)
+    addresses = list(dict.fromkeys(str(item[4][0]) for item in found))
+    for address in addresses:
+        if not is_public_address(address):
+            raise OSError(f"refused, because the address of {host} is not public")
+    return addresses
+
+
+def connect_public(host: str, port: int, timeout: Any) -> socket.socket:
+    """Connect to the address that was checked, so that a second lookup cannot change it."""
+    failure: OSError = OSError(f"no address found for {host}")
+    for address in public_addresses(host, port):
+        try:
+            return socket.create_connection((address, port), timeout)
+        except OSError as exc:
+            failure = exc
+    raise failure
+
+
+class PublicHTTPConnection(http.client.HTTPConnection):
+    def connect(self) -> None:
+        self.sock = connect_public(self.host, self.port, self.timeout)
+
+
+class PublicHTTPSConnection(http.client.HTTPSConnection):
+    def connect(self) -> None:
+        sock = connect_public(self.host, self.port, self.timeout)
+        try:
+            self.sock = ssl.create_default_context().wrap_socket(
+                sock, server_hostname=self.host
+            )
+        except BaseException:
+            sock.close()
+            raise
+
+
+def uses_proxy(url: str) -> bool:
+    parsed = urlparse(url)
+    return bool(getproxies().get(parsed.scheme)) and not proxy_bypass(parsed.netloc)
+
+
+class PublicOnlyHandler(HTTPHandler, HTTPSHandler):
+    """Refuse a URL that is not public. urllib calls this for the first URL and each redirect."""
+
+    def check(self, request: Request) -> Request:
+        parsed = urlparse(request.full_url)
+        if parsed.username is not None or parsed.password is not None:
+            raise URLError("refused, because the URL contains a user name or password")
+        if uses_proxy(request.full_url):
+            if os.getenv("PODCAST_TRUST_PROXY") != "1":
+                raise URLError(
+                    "this computer uses a proxy, and the script cannot check the address "
+                    "that a proxy opens. If your proxy blocks private addresses, set "
+                    "PODCAST_TRUST_PROXY=1"
+                )
+            try:
+                public_addresses(parsed.hostname or "", parsed.port or 0)
+            except socket.gaierror:
+                pass  # Often only the proxy can look names up.
+        return request
+
+    def http_request(self, request: Request) -> Request:
+        return self.do_request_(self.check(request))
+
+    https_request = http_request
+
+    def http_open(self, request: Request) -> Any:
+        proxied = uses_proxy(request.full_url)
+        return self.do_open(
+            http.client.HTTPConnection if proxied else PublicHTTPConnection, request
+        )
+
+    def https_open(self, request: Request) -> Any:
+        proxied = uses_proxy(request.full_url)
+        return self.do_open(
+            http.client.HTTPSConnection if proxied else PublicHTTPSConnection, request
+        )
+
+
+class SafeRedirectHandler(HTTPRedirectHandler):
+    def redirect_request(self, req: Request, fp: Any, code: int, msg: str, headers: Any, newurl: str) -> Request | None:
+        new = super().redirect_request(req, fp, code, msg, headers, newurl)
+        old_parts, new_parts = urlparse(req.full_url), urlparse(newurl)
+        if new and (old_parts.scheme, old_parts.netloc) != (new_parts.scheme, new_parts.netloc):
+            new.remove_header("Authorization")
+        return new
+
+
+def open_url(request: Request, timeout: int, trusted: bool) -> Any:
+    """Open a URL. Pass trusted=True only for a host that this script or the user names."""
+    if trusted:
+        return build_opener(SafeRedirectHandler).open(request, timeout=timeout)
+    # No file, FTP or data handler here: a feed can name any URL.
+    opener = OpenerDirector()
+    for handler in (
+        ProxyHandler, UnknownHandler, PublicOnlyHandler, SafeRedirectHandler,
+        HTTPDefaultErrorHandler, HTTPErrorProcessor,
+    ):
+        opener.add_handler(handler())
+    return opener.open(request, timeout=timeout)
+
+
 def http_bytes(
     url: str,
     *,
+    trusted: bool = False,
     data: bytes | None = None,
     headers: dict[str, str] | None = None,
     timeout: int = 30,
@@ -87,7 +214,7 @@ def http_bytes(
     request_headers.update(headers or {})
     request = Request(url, data=data, headers=request_headers)
     try:
-        with urlopen(request, timeout=timeout) as response:
+        with open_url(request, timeout, trusted) as response:
             payload = response.read(max_bytes + 1)
             if len(payload) > max_bytes:
                 raise RuntimeError(f"Response exceeded {max_bytes // (1024 * 1024)} MB: {url}")
@@ -105,8 +232,10 @@ def http_json(
     headers: dict[str, str] | None = None,
     timeout: int = 30,
 ) -> Any:
+    """Fetch JSON from a fixed service (Spotify, Apple) or from the user's Ollama host."""
     payload, _, _ = http_bytes(
         url,
+        trusted=True,
         data=data,
         headers={"Accept": "application/json", **(headers or {})},
         timeout=timeout,
@@ -117,7 +246,7 @@ def http_json(
 def download_file(url: str, destination: Path, max_bytes: int) -> tuple[Path, str]:
     request = Request(url, headers={"User-Agent": USER_AGENT, "Accept": "audio/*,*/*;q=0.8"})
     try:
-        with urlopen(request, timeout=60) as response, destination.open("wb") as output:
+        with open_url(request, 60, trusted=False) as response, destination.open("wb") as output:
             content_type = response.headers.get_content_type()
             total = 0
             while True:
@@ -218,6 +347,7 @@ def spotify_metadata(value: str) -> dict[str, Any]:
     try:
         embed_payload, _, _ = http_bytes(
             f"https://open.spotify.com/embed/episode/{quote(episode_id)}",
+            trusted=True,
             max_bytes=5 * 1024 * 1024,
         )
         embed_html = embed_payload.decode("utf-8", errors="replace")
@@ -793,6 +923,7 @@ def split_media_to_audio_chunks(
     subprocess.run(
         [
             ffmpeg_executable(), "-hide_banner", "-loglevel", "error", "-y",
+            "-format_whitelist", MEDIA_FORMATS,
             "-i", str(media_path), "-vn", "-ac", "1", "-ar", "16000",
             "-c:a", "pcm_s16le", "-f", "segment", "-segment_time", str(chunk_seconds),
             "-reset_timestamps", "1", chunk_pattern,

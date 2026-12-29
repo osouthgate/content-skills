@@ -92,7 +92,7 @@
     {
       "name": "ratchet-loop",
       "source": "./ratchet-loop",
-      "description": "Improve one target against one number, with no person in the loop: one hypothesis per round, keep a commit only if the metric gets strictly better, reset it if not. A locked grader, held-out cases and stop rules guard against cheating and overfitting."
+      "description": "Improve one target against one number, with no person in the loop: one hypothesis per round, keep a commit only if the metric gets strictly better, undo it if not. A locked grader, held-out cases and stop rules guard against cheating and overfitting."
     },
     {
       "name": "fishing",
