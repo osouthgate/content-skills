@@ -1,7 +1,7 @@
 {
   "name": "ratchet-loop",
-  "description": "Improve one target against one number, with no person in the loop: one hypothesis per round, keep a commit only if the metric gets strictly better, reset it if not. A locked grader, held-out cases and stop rules guard against cheating and overfitting.",
-  "version": "0.1.0",
+  "description": "Improve one target against one number, with no person in the loop: one hypothesis per round, keep a commit only if the metric gets strictly better, undo it if not. A locked grader, held-out cases and stop rules guard against cheating and overfitting.",
+  "version": "0.2.0",
   "author": {
     "name": "Oliver Southgate",
     "url": "https://github.com/osouthgate"
