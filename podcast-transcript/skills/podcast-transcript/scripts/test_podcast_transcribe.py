@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import base64
 import contextlib
 import importlib.util
 import io
@@ -444,31 +445,185 @@ class TranscriberTests(unittest.TestCase):
             with self.assertRaisesRegex(RuntimeError, "ollama pull"):
                 podcast.resolve_transcriber(args)
 
-    def test_ollama_chunk_uses_audio_file_and_cleans_terminal_codes(self) -> None:
-        completed = mock.Mock(
-            stdout="\x1b[?25l|user|> Hello\nworld. <|super|>\x1b[?25h\n"
-        )
-        with tempfile.TemporaryDirectory() as temp_dir:
-            audio = Path(temp_dir) / "sample.wav"
-            audio.touch()
-            with mock.patch.object(
-                podcast, "ollama_executable", return_value="/usr/bin/ollama"
-            ), mock.patch.object(
-                podcast.subprocess, "run", return_value=completed
-            ) as run:
-                result = podcast.transcribe_chunk_ollama(
-                    audio, "speech-model:2b", "http://localhost:11434"
-                )
-        self.assertEqual(result, "Hello world.")
-        command = run.call_args.args[0]
-        self.assertEqual(command[:3], ["/usr/bin/ollama", "run", "speech-model:2b"])
-        self.assertIn("--nowordwrap", command)
-        self.assertIn(str(audio), command)
-
     def test_provider_specific_default_chunk_sizes(self) -> None:
         self.assertEqual(podcast.transcription_chunk_seconds("ollama", None), 30)
         self.assertEqual(podcast.transcription_chunk_seconds("openai", None), 600)
         self.assertEqual(podcast.transcription_chunk_seconds("ollama", 45), 45)
+
+
+SPEECH = "gabegoodhart/granite4.1-speech:2b"
+REMOTE = "http://models.example:11434"  # never contacted: a stand-in proxy on loopback answers for it
+
+
+class FakeOllama(ThreadingHTTPServer):
+    """Answers as Ollama does. It can also stand in for a proxy, which gets the full URL as the path."""
+
+    def __init__(self, models: list[dict], redirects: dict[str, str]) -> None:
+        self.models, self.redirects, self.requests, self.bodies = models, redirects, [], []
+        self.redirect_code = 307
+        super().__init__(("127.0.0.1", 0), FakeOllamaHandler)
+        self.url = f"http://127.0.0.1:{self.server_port}"
+
+
+class FakeOllamaHandler(BaseHTTPRequestHandler):
+    def do_GET(self) -> None:
+        self.server.bodies.append(self.rfile.read(int(self.headers.get("Content-Length") or 0)).decode())
+        self.server.requests.append(self.path)
+        target = next((to for end, to in self.server.redirects.items() if self.path.endswith(end)), None)
+        tags = self.path.endswith("/api/tags")
+        body = {"models": self.server.models} if tags else {
+            "message": {"content": "A fake summary."}, "response": "|user|> FAKE\nWORDS. <|super|>",
+        }
+        self.send_response(self.server.redirect_code if target else 200)
+        if target:
+            self.send_header("Location", target)
+        self.end_headers()
+        self.wfile.write(json.dumps(body).encode())
+
+    do_POST = do_GET
+
+    def log_message(self, *args: object) -> None:
+        pass
+
+
+class OllamaStaysLocalTests(unittest.TestCase):
+    """main() with a private recording, a stand-in Ollama, and an OpenAI key that must not be used."""
+
+    def setUp(self) -> None:
+        self.root = Path(tempfile.mkdtemp())
+        self.addCleanup(shutil.rmtree, self.root)
+        self.audio = self.root / "private.mp3"
+        self.audio.write_bytes(b"FAKE AUDIO")
+
+    def fake(self, *models: dict, redirects: dict[str, str] | None = None) -> FakeOllama:
+        server = FakeOllama(list(models), redirects or {})
+        threading.Thread(target=server.serve_forever, daemon=True).start()
+        self.addCleanup(server.server_close)
+        self.addCleanup(server.shutdown)
+        return server
+
+    def run_main(self, *args: str, host: str | None = None, proxy: FakeOllama | None = None, source: Path | None = None):
+        """Return (error, stderr, times that OpenAI got audio)."""
+        clean = {k: v for k, v in os.environ.items() if not k.lower().endswith("_proxy") and k != "OLLAMA_HOST"}
+        clean["OPENAI_API_KEY"] = "made-up"
+        if host:
+            clean["OLLAMA_HOST"] = host
+        if proxy:
+            clean.update(http_proxy=proxy.url, https_proxy=proxy.url)
+        chunk = self.root / "chunk.wav"
+        chunk.write_bytes(b"PRIVATE AUDIO")
+        error, stderr = None, io.StringIO()
+        with mock.patch.dict(os.environ, clean, clear=True), mock.patch.object(
+            podcast, "split_media_to_audio_chunks", return_value=[chunk]
+        ), mock.patch.object(
+            podcast, "transcribe_chunk_openai", return_value="hosted words"
+        ) as hosted, contextlib.redirect_stdout(io.StringIO()), contextlib.redirect_stderr(stderr):
+            try:
+                podcast.main([str(source or self.audio), "--output-dir", str(self.root / "out"), *args])
+            except (RuntimeError, ValueError) as exc:
+                error = str(exc)
+        return error, stderr.getvalue(), hosted.call_count
+
+    def test_auto_uses_the_local_model_and_no_proxy(self) -> None:
+        local, proxy = self.fake({"name": SPEECH}), self.fake()
+        bare = local.url.removeprefix("http://")
+        for host in (local.url, bare, bare + "/", bare.removeprefix("127.0.0.1"), local.url.replace("127.0.0.1", "0.0.0.0")):
+            with self.subTest(host=host):
+                error, _, hosted = self.run_main(host=host, proxy=proxy)
+                self.assertEqual((error, hosted, proxy.requests), (None, 0, []))
+                self.assertEqual(local.requests[-2:], ["/api/tags", "/api/generate"])
+                sent = json.loads(local.bodies[-1])
+                self.assertEqual((sent["model"], base64.b64decode(sent["images"][0])), (SPEECH, b"PRIVATE AUDIO"))
+                transcript = next((self.root / "out").glob("*.transcript.md")).read_text()
+                self.assertTrue(transcript.endswith("FAKE WORDS.\n"), transcript)
+
+    def test_the_forms_of_a_local_host(self) -> None:
+        for given, used in {
+            "0.0.0.0": "http://127.0.0.1:11434", "::1": "http://[::1]:11434", "[::]:5": "http://[::1]:5",
+            "localhost": "http://localhost:11434", "HTTP://127.0.0.1": "HTTP://127.0.0.1",
+        }.items():
+            with self.subTest(given=given):
+                args = podcast.parse_args(["x.mp3", "--ollama-host", given])
+                podcast.check_ollama_host(args, "audio")
+                self.assertEqual(args.ollama_host, used)
+        for given in ("http://a@127.0.0.1", "http://127.0.0.1:x", "file:///x", "http://[bad"):
+            with self.subTest(refused=given), self.assertRaisesRegex(ValueError, "no user name"):
+                podcast.check_ollama_host(podcast.parse_args(["x.mp3", "--ollama-host", given]), "audio")
+
+    def test_another_machine_gets_nothing_and_openai_does_not_replace_it(self) -> None:
+        words = self.root / "words.txt"
+        words.write_text("PRIVATE WORDS")
+        summary = ["--summary", "--summarizer", "ollama"]
+        for host in (REMOTE, "models.example", "http://127.0.0.1@models.example", "http://127.0.0.1.models.example"):
+            for source, args in ((None, []), (None, ["--transcriber", "ollama"]), (words, summary)):
+                with self.subTest(host=host, args=args):
+                    proxy = self.fake({"name": SPEECH})
+                    error, _, hosted = self.run_main(*args, host=host, proxy=proxy, source=source)
+                    self.assertIn("Ollama host", error or "")
+                    self.assertEqual((proxy.requests, hosted), ([], 0))
+
+    def test_a_cloud_model_gets_nothing_and_openai_does_not_replace_it(self) -> None:
+        local = self.fake({"name": SPEECH, "remote_host": "https://ollama.com:443"})
+        summary = ["--summary", "--summarizer", "ollama", "--ollama-model", "x:cloud"]
+        for args in ([], ["--ollama-transcribe-model", "speech:cloud"], ["--ollama-transcribe-model", "s:2b-cloud"], summary):
+            with self.subTest(args=args):
+                error, _, hosted = self.run_main(*args, host=local.url)
+                self.assertIn("ollama.com", error or "")
+                self.assertEqual((hosted, set(local.requests)), (0, {"/api/tags"}))
+
+    def test_a_redirect_is_not_followed(self) -> None:
+        other = self.fake({"name": SPEECH})
+        local = self.fake(redirects={"/api/tags": other.url + "/api/tags"})
+        error, _, hosted = self.run_main(host=local.url)
+        self.assertIn("redirect", error or "")
+        self.assertEqual((other.requests, hosted), ([], 0))
+        for code in (307, 308):
+            with self.subTest(audio=code):
+                local = self.fake({"name": SPEECH}, redirects={"/api/generate": other.url + "/api/generate"})
+                local.redirect_code = code
+                error, _, hosted = self.run_main(host=local.url)
+                self.assertIn("redirect", error or "")
+                self.assertEqual((local.requests, other.requests, hosted), (["/api/tags", "/api/generate"], [], 0))
+        words = self.root / "words.txt"
+        words.write_text("PRIVATE WORDS")
+        local = self.fake({"name": "small"}, redirects={"/api/chat": other.url + "/api/chat"})
+        error, _, _ = self.run_main("--summary", "--summarizer", "ollama", host=local.url, source=words)
+        self.assertIn("redirect", error or "")
+        self.assertEqual(other.requests, [])
+
+    def test_permission_sends_to_the_named_machine(self) -> None:
+        proxy = self.fake({"name": SPEECH})
+        error, stderr, hosted = self.run_main("--allow-remote-ollama", host=REMOTE, proxy=proxy)
+        self.assertEqual((error, hosted, proxy.requests), (None, 0, [REMOTE + "/api/tags", REMOTE + "/api/generate"]))
+        self.assertIn("models.example:11434", stderr)
+
+    def test_a_summary_uses_a_local_model(self) -> None:
+        words = self.root / "words.txt"
+        words.write_text("PRIVATE WORDS")
+        summary = ["--summary", "--summarizer", "ollama"]
+        models = [{"name": "big:cloud"}, {"name": "alias", "remote_host": "https://ollama.com"}, {"name": "small"}]
+        local, proxy = self.fake(*models), self.fake()
+        error, _, _ = self.run_main(*summary, host=local.url, proxy=proxy, source=words)
+        self.assertEqual((error, proxy.requests), (None, []))
+        sent = json.loads(local.bodies[-1])
+        self.assertEqual(sent["model"], "small")
+        self.assertIn("PRIVATE WORDS", sent["messages"][0]["content"])
+        for name, reason in (("big:cloud", "ollama.com"), ("alias", "ollama.com"), ("library/alias", "ollama list")):
+            with self.subTest(refused=name):
+                local = self.fake(*models)
+                error, _, _ = self.run_main(*summary, "--ollama-model", name, host=local.url, source=words)
+                self.assertIn(reason, error or "")
+                self.assertEqual(local.requests, ["/api/tags"])
+        error, stderr, _ = self.run_main(
+            *summary, "--ollama-model", "alias", "--allow-remote-ollama", host=local.url, source=words
+        )
+        self.assertIsNone(error)
+        self.assertIn("ollama.com", stderr)
+
+    def test_auto_says_that_the_audio_goes_to_openai(self) -> None:
+        error, stderr, hosted = self.run_main(host=self.fake({"name": "other"}).url)
+        self.assertEqual((error, hosted), (None, 1))
+        self.assertIn("the audio goes to OpenAI", stderr)
 
 
 class TranscriptConversionTests(unittest.TestCase):

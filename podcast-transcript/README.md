@@ -61,3 +61,5 @@ python3 skills/podcast-transcript/scripts/podcast_transcribe.py "EPISODE_URL" --
 ```
 
 The default `auto` transcriber prefers a local Ollama speech model (`gabegoodhart/granite4.1-speech:2b`) and falls back to OpenAI when configured. Force one or the other with `--transcriber ollama` or `--transcriber openai`.
+
+The script stops if the Ollama host is another computer or the model is an Ollama cloud model, which runs at ollama.com. Add `--allow-remote-ollama` to permit that for audio and summaries.
