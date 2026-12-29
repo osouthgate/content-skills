@@ -13,8 +13,9 @@ Signals:
 
 A signal is a place to look. It is not a verdict. Read the doc before you cut.
 Protected text is counted but never offered as a cut, and never listed as a
-weak spot. Each protected block gets a hash, so `--compare` can tell you when
-one changed or went. Python 3.9 or later, standard library only.
+weak spot. Each protected block gets a hash of its exact lines, heading
+included, so `--compare` can tell you when one changed, went or moved to another
+doc. Python 3.9 or later, standard library only.
 """
 import argparse
 import collections
@@ -78,6 +79,45 @@ def match_any(rel, globs):
     return any(fnmatch.fnmatch(rel, g) or fnmatch.fnmatch(os.path.basename(rel), g) for g in globs)
 
 
+# Set by git hooks and some tools. They would point `git ls-files` at another repository.
+GIT_PLACE = {"GIT_DIR", "GIT_WORK_TREE", "GIT_INDEX_FILE", "GIT_COMMON_DIR", "GIT_OBJECT_DIRECTORY",
+             "GIT_ALTERNATE_OBJECT_DIRECTORIES", "GIT_NAMESPACE", "GIT_PREFIX"}
+
+
+def git_env():
+    return {k: v for k, v in os.environ.items() if k not in GIT_PLACE}
+
+
+def through_symlink(root, rel):
+    """True when rel, or a folder above it, is a symlink. Git can still list files behind one."""
+    parts = rel.split("/")
+    return any(os.path.islink(os.path.join(root, *parts[:i + 1])) for i in range(len(parts)))
+
+
+def read_inside(root, rel):
+    """Read a file under root as text. Each folder is opened without following a symlink, so one
+    that is swapped in after the listing is refused too."""
+    parts = rel.replace(os.sep, "/").split("/")
+    if ".." in parts or os.path.isabs(rel):
+        raise OSError("not a path under the root: %s" % rel)
+    if os.open not in os.supports_dir_fd:  # Windows
+        if through_symlink(root, "/".join(parts)):
+            raise OSError("a symlink leads to %s" % rel)
+        with open(os.path.join(root, rel), encoding="utf-8", errors="replace") as fh:
+            return fh.read()
+    fd = os.open(root, os.O_RDONLY | os.O_DIRECTORY)
+    try:
+        for i, part in enumerate(parts):
+            kind = os.O_DIRECTORY if i < len(parts) - 1 else os.O_NONBLOCK
+            below = os.open(part, os.O_RDONLY | os.O_NOFOLLOW | kind, dir_fd=fd)
+            os.close(fd)
+            fd = below
+        with os.fdopen(fd, encoding="utf-8", errors="replace", closefd=False) as fh:
+            return fh.read()
+    finally:
+        os.close(fd)
+
+
 def clean_paths(root, paths):
     out, missing = [], []
     base = os.path.abspath(root)
@@ -88,7 +128,7 @@ def clean_paths(root, paths):
             missing.append(p)
             continue
         rel = os.path.relpath(os.path.abspath(hit), base)
-        if rel.startswith(".."):
+        if rel.startswith("..") or through_symlink(base, rel.replace(os.sep, "/")):
             missing.append(p)
         else:
             out.append("" if rel == "." else rel.replace(os.sep, "/"))
@@ -96,31 +136,35 @@ def clean_paths(root, paths):
 
 
 def all_files(root):
-    """Every file git knows about (tracked or not ignored), else a plain walk."""
+    """Return (files, docs left out because a symlink leads there): what git knows, else a plain walk."""
     try:
         out = subprocess.run(
             ["git", "-C", root, "ls-files", "-z", "--cached", "--others", "--exclude-standard"],
-            capture_output=True, check=True,
+            capture_output=True, check=True, env=git_env(),
         ).stdout.decode("utf-8", "replace")
         found = [p for p in out.split("\0") if p]
     except (OSError, subprocess.CalledProcessError):
         found = []
         for dp, dn, fn in os.walk(root):
             dn[:] = [d for d in dn if d not in SKIP_DIRS]
-            found += [os.path.relpath(os.path.join(dp, f), root) for f in fn]
-    keep = []
+            found += [os.path.relpath(os.path.join(dp, f), root) for f in fn + [d for d in dn if os.path.islink(os.path.join(dp, d))]]
+    keep, not_scanned = [], []
     for rel in sorted(set(found)):
-        if any(p in SKIP_DIRS for p in rel.split("/")[:-1]):
-            continue
         full = os.path.join(root, rel)
-        if os.path.isfile(full) and not os.path.islink(full):
+        linked_folder = os.path.islink(full) and os.path.isdir(full)
+        parts = rel.split("/")
+        if any(p in SKIP_DIRS for p in (parts if linked_folder else parts[:-1])):
+            continue
+        if through_symlink(root, rel):
+            if linked_folder or os.path.splitext(rel)[1].lower() in DOC_EXT:
+                not_scanned.append(rel)
+        elif os.path.isfile(full):
             keep.append(rel)
-    return keep
+    return keep, not_scanned
 
 
 def read(root, rel):
-    with open(os.path.join(root, rel), encoding="utf-8", errors="replace") as fh:
-        return fh.read()
+    return read_inside(root, rel)
 
 
 def front_matter_end(lines):
@@ -165,7 +209,7 @@ def parse_doc(rel, text, protect_files, marker_rx, notes_rx=None):
     def close_block():
         nonlocal block
         if block is not None:
-            body = "\n".join(l.rstrip() for l in block["lines"]).strip()
+            body = "\n".join(block["lines"]).rstrip()  # exact: two spaces at a line end are a line break
             blocks.append({"line": block["line"], "words": words_of(body),
                            "hash": hashlib.sha1(body.encode("utf-8")).hexdigest()})
             block = None
@@ -241,7 +285,7 @@ def parse_doc(rel, text, protect_files, marker_rx, notes_rx=None):
             pm = PAREN_LINE.match(raw)
             if pm and marker_rx.search(pm.group(1).strip()) and prot_level is None:
                 prot_level = last_heading["level"]
-                block = {"line": i, "lines": [], "open": True}
+                block = {"line": last_heading["line"], "lines": lines[last_heading["line"] - 1:n], "open": True}
         if not indented:
             in_list = bool(LIST_ITEM.match(raw))
         if block is not None and block["open"] and notes_rx is not None and notes_rx.search(raw):
@@ -284,7 +328,7 @@ def parse_doc(rel, text, protect_files, marker_rx, notes_rx=None):
     close_heading(None)
     close_block()
     if whole:  # one block for a whole protected doc, so a change or a delete is seen
-        blocks = [{"line": 1, "words": words_of(text), "hash": hashlib.sha1(text.strip().encode("utf-8")).hexdigest()}]
+        blocks = [{"line": 1, "words": words_of(text), "hash": hashlib.sha1(text.rstrip().encode("utf-8")).hexdigest()}]
     status = None
     for raw in lines[:start] + lines[start:start + 15]:
         sm = re.match(r"^\s*status\s*:\s*(.+?)\s*$", raw, re.I)
@@ -482,7 +526,8 @@ def make_batches(docs, limit, max_docs=6, solo=20000, overlaps=()):
     return [{"batch": i + 1, "words": sum(words[p] for p in b), "docs": b} for i, b in enumerate(batches)]
 
 
-SETTINGS_KEYS = ("paths", "protect", "exclude", "skip_orphan", "protect_marker", "min_words", "max_words",
+PROTECTED_HASH = 2  # raise it when the hashed text changes, so an old baseline is refused
+SETTINGS_KEYS = ("protected_hash", "paths", "protect", "exclude", "skip_orphan", "protect_marker", "min_words", "max_words",
                  "max_paragraph", "min_shared", "template_docs", "agent_notes")
 
 
@@ -490,7 +535,7 @@ def scan(root, paths, min_words=20, max_words=6000, max_paragraph=220, min_share
          protect=(), skip_orphan=(), exclude=(), protect_marker=DEFAULT_PROTECT_MARKER, template_docs=8, agent_notes=DEFAULT_AGENT_NOTES):
     marker_rx = re.compile(protect_marker, re.I)
     notes_rx = re.compile(agent_notes, re.I) if agent_notes else None
-    files = all_files(root)
+    files, not_scanned = all_files(root)
     existing = set(files)
     scope, _ = clean_paths(root, paths)
     all_paths, in_scope = [], set()
@@ -524,10 +569,11 @@ def scan(root, paths, min_words=20, max_words=6000, max_paragraph=220, min_share
     settings = {"paths": sorted(scope), "protect": sorted(protect), "exclude": sorted(exclude), "skip_orphan": sorted(skip_orphan),
                 "protect_marker": protect_marker, "min_words": min_words, "max_words": max_words,
                 "max_paragraph": max_paragraph, "min_shared": min_shared, "template_docs": template_docs,
-                "agent_notes": agent_notes}
+                "agent_notes": agent_notes, "protected_hash": PROTECTED_HASH}
     return {
         "root": os.path.abspath(root),
         "settings": settings,
+        "not_scanned": not_scanned,
         "totals": {
             "docs": len(docs), "words": total_words, "protected_words": prot_words,
             "cuttable_words": total_words - prot_words, "protected_blocks": len(blocks),
@@ -555,6 +601,11 @@ def scan(root, paths, min_words=20, max_words=6000, max_paragraph=220, min_share
     }
 
 
+def not_scanned_line(paths):
+    more = " and %d more" % (len(paths) - 10) if len(paths) > 10 else ""
+    return "Not scanned (a symlink leads there, or it could not be read): %s%s." % (", ".join("`%s`" % p for p in paths[:10]), more)
+
+
 def render(res, top, max_words):
     t, s = res["totals"], res["settings"]
     out = ["# Doc scan", "", "## Totals", "",
@@ -565,6 +616,8 @@ def render(res, top, max_words):
            "- Broken links: %d. Missing `paths`: %d. Orphan docs: %d" % (t["broken_links"], t["missing_paths"], t["orphans"]),
            "- Docs over %d words: %d. Empty sections: %d. To-do markers: %d. Docs with no title: %d"
            % (max_words, t["large_docs"], t["empty_sections"], t["markers"], t["docs_without_title"]), ""]
+    if res["not_scanned"]:
+        out += [not_scanned_line(res["not_scanned"]), ""]
     out += ["## Biggest docs", ""]
     for r in res["docs"][:top]:
         extra = " (status: %s)" % r["status"] if r["status"] else ""
@@ -615,8 +668,33 @@ COMPARE_KEYS = [
 WORSE_KEYS = ("broken_links", "missing_paths", "orphans", "empty_sections", "docs_without_title")
 
 
-def compare(before, after):
-    """Return (text, lost_blocks, worse). Raise ValueError when the two runs used different settings."""
+def protected_changes(before, after):
+    """Match each protected block to the same text in the same doc. Report every block with no match.
+
+    Each change gets a key made from the old block and from what stands there now. The key stops
+    working when either one changes, so an approval covers one exact change."""
+    left = list(after)
+
+    def take(want):
+        hit = next((b for b in left if want(b)), None)
+        if hit:
+            left.remove(hit)
+        return hit
+    lost = [b for b in before if not take(lambda a: (a["file"], a["hash"]) == (b["file"], b["hash"]))]
+    moves = [take(lambda a: a["hash"] == b["hash"]) for b in lost]
+    out, seen = [], collections.Counter()
+    for b, move in zip(lost, moves):
+        now = [move["file"]] if move else sorted(a["hash"] for a in left if a["file"] == b["file"])
+        change = ["moved" if move else "changed", b["file"], b["hash"], now]
+        seen[str(change)] += 1  # two equal blocks that went are two changes
+        key = hashlib.sha1(json.dumps(change + [seen[str(change)]]).encode()).hexdigest()[:12]
+        out.append({**b, "change": change[0], "to": move["file"] if move else None, "to_line": move["line"] if move else None, "key": key})
+    return out
+
+
+def compare(before, after, approved=()):
+    """Return (text, changed_blocks, worse) without the approved changes. Raise ValueError when the
+    two runs used different settings, or when an approval matches no change."""
     if before.get("settings") != after.get("settings"):
         keys = [k for k in SETTINGS_KEYS if before.get("settings", {}).get(k) != after["settings"].get(k)]
         raise ValueError("the baseline used different settings (%s). Run both with the same flags." % ", ".join(keys or ["unknown"]))
@@ -629,16 +707,20 @@ def compare(before, after):
         out.append("| %s | %d | %d | %+d |" % (label, b, a, a - b))
         if key in WORSE_KEYS and a > b:
             worse.append(label)
-    now = collections.Counter(b["hash"] for b in after["protected_blocks"])
-    lost = []
-    for b in before["protected_blocks"]:
-        if now[b["hash"]] > 0:
-            now[b["hash"]] -= 1  # each copy needs its own match
-        else:
-            lost.append(b)
+    changes = protected_changes(before["protected_blocks"], after["protected_blocks"])
+    stale = set(approved) - {b["key"] for b in changes}
+    if stale:
+        raise ValueError("--approve %s matches no change. The text is not what the owner approved: show them the change again." % ", ".join(sorted(stale)))
+    lost = [b for b in changes if b["key"] not in approved]
+
+    def line(b):
+        where = "`%s:%d`" % (b["file"], b["line"])
+        what = "%s moved to `%s:%d`" % (where, b["to"], b["to_line"]) if b["to"] else "%s changed or gone" % where
+        return "- %s (%d words). After the owner's yes: `--approve %s`" % (what, b["words"], b["key"])
     if lost:
-        out += ["", "PROTECTED TEXT CHANGED OR GONE. Put it back, or get the owner's yes:", ""]
-        out += ["- `%s:%d` (%d words)" % (b["file"], b["line"], b["words"]) for b in lost]
+        out += ["", "PROTECTED TEXT CHANGED, GONE OR MOVED. Put it back, or get the owner's yes:", ""] + [line(b) for b in lost]
+    if approved:
+        out += ["", "Protected changes the owner approved: %d." % (len(changes) - len(lost))]
     if worse:
         out += ["", "Got worse: %s." % ", ".join(worse)]
     return "\n".join(out) + "\n", lost, worse
@@ -663,7 +745,9 @@ def main(argv=None):
     ap.add_argument("--top", type=int, default=10, help="rows per section (default 10)")
     ap.add_argument("--json", action="store_true", help="print JSON, not Markdown")
     ap.add_argument("--batches", type=int, metavar="WORDS", help="print reader batches of about this many words (6 docs at most; a doc over 20000 words goes alone)")
-    ap.add_argument("--compare", metavar="BEFORE.json", help="print a before and after table against an earlier --json run made with the same flags. Exit 3 when protected text changed or went")
+    ap.add_argument("--compare", metavar="BEFORE.json", help="print a before and after table against an earlier --json run made with the same flags. Exit 3 when protected text changed, went or moved to another doc")
+    ap.add_argument("--approve", action="append", default=[], metavar="KEY",
+                    help="with --compare: the key of one protected change that the owner said yes to (repeatable). It stops working when the text changes again")
     ap.add_argument("--fail-on-worse", action="store_true", help="with --compare: exit 4 when broken links, missing paths, orphans, empty sections or untitled docs went up")
     args = ap.parse_args(argv)
     if not os.path.isdir(args.root):
@@ -677,10 +761,14 @@ def main(argv=None):
             return 2
     _, missing = clean_paths(args.root, args.paths)
     if missing:
-        sys.stderr.write("doc_scan: path not found under the root: %s\n" % ", ".join(missing))
+        sys.stderr.write("doc_scan: path not found under the root, or behind a symlink: %s\n" % ", ".join(missing))
         return 2
-    res = scan(args.root, args.paths, args.min_words, args.max_words, args.max_paragraph, args.min_shared, 0.15,
+    try:
+        res = scan(args.root, args.paths, args.min_words, args.max_words, args.max_paragraph, args.min_shared, 0.15,
                args.protect, args.skip_orphan, args.exclude, args.protect_marker, args.template_docs, args.agent_notes)
+    except OSError as err:  # a file went, or became a symlink, during the scan
+        sys.stderr.write("doc_scan: could not read a file: %s\n" % err)
+        return 2
     if res["totals"]["docs"] == 0 and not args.compare:
         sys.stderr.write("doc_scan: no Markdown docs matched. Check --root and the paths.\n")
         return 2
@@ -690,7 +778,7 @@ def main(argv=None):
                 before = json.load(fh)
             if "totals" not in before or "settings" not in before:
                 raise ValueError("it is not a doc_scan --json file")
-            text, lost, worse = compare(before, res)
+            text, lost, worse = compare(before, res, args.approve)
         except (OSError, ValueError) as err:
             sys.stderr.write("doc_scan: cannot compare with %s: %s\n" % (args.compare, err))
             return 2

@@ -2,6 +2,7 @@
  * Replay merged diffs against the relative imports in one checkout. The graph
  * describes the files here today, including type imports and re-exports.
  */
+import { isBuiltin } from "node:module";
 import { posix as path } from "node:path";
 
 import { quantile } from "./ledger-lib.ts";
@@ -12,6 +13,8 @@ export interface Pull {
   number: number;
   title: string;
   files: string[];
+  /** Whether CI is known to have skipped the tests for this PR. Leave out when nobody checked. */
+  ciSkipped?: boolean;
 }
 
 interface ClosedPull { number: number; title: string; merged_at: string | null; updated_at: string }
@@ -52,7 +55,7 @@ function withoutComments(source: string): string {
 function imports(source: string): string[] {
   // Match at the from-clause so named, type and multiline re-exports work alike.
   // Consume other quoted text whole so examples in strings add no imports.
-  const pattern = /\b(?:import|require)\s*\(\s*(["'])(\.\.?(?:\/[^"'\n]*)?)\1\s*(?=[,)])|\b(?:import|from)\s*(["'])(\.\.?(?:\/[^"'\n]*)?)\3|"(?:\\[\s\S]|[^"\\])*"|'(?:\\[\s\S]|[^'\\])*'|`(?:\\[\s\S]|[^`\\])*`/g;
+  const pattern = /\b(?:import|require)\s*\(\s*(["'])([^"'\n]+)\1\s*(?=[,)])|\b(?:import|from)\s*(["'])([^"'\n]+)\3|"(?:\\[\s\S]|[^"\\])*"|'(?:\\[\s\S]|[^'\\])*'|`(?:\\[\s\S]|[^`\\])*`/g;
   const out: string[] = [];
   for (const m of source.matchAll(pattern)) {
     const specifier = m[2] ?? m[4];
@@ -77,11 +80,22 @@ function resolveImport(files: Map<string, string>, from: string, specifier: stri
   }
 }
 
+/**
+ * An import that points into this repository through a path alias, a base folder or a workspace
+ * name. The graph has no edge for it. With no list of declared packages, only the usual alias
+ * prefixes are certain.
+ */
+function isUnfollowed(specifier: string, packages?: Set<string>): boolean {
+  if (/^[@~]\/|^#/.test(specifier)) return true;
+  if (!packages || /^[./]|^[a-z]+:/i.test(specifier) || isBuiltin(specifier)) return false;
+  return !packages.has(specifier.split("/", specifier.startsWith("@") ? 2 : 1).join("/"));
+}
+
 const PATH_READ = /\b(?:readFileSync|readdirSync|spawn(?:Sync)?|execFile(?:Sync)?|__dirname)\b|\b(?:readFile|readdir|exec|fork)\s*\(|\bprocess\s*\.\s*cwd\b|\bimport\s*\.\s*meta\s*\.\s*(?:url|dirname|filename|resolve)\b/;
 
 export const DEFAULT_TEST_DIRS = ["test", "tests", "__tests__", "spec", "e2e", "fixtures", "__fixtures__", "__snapshots__"];
 
-export function buildGraph(files: Map<string, string>, matchesTest: (file: string) => boolean, testDirs?: string[]) {
+export function buildGraph(files: Map<string, string>, matchesTest: (file: string) => boolean, testDirs?: string[], packages?: Set<string>) {
   const tests = [...files.keys()].filter(matchesTest).sort();
   if (!tests.length) throw new Error("no test files matched: check --root and the test pattern");
   // Apply the rule to changed paths too, even if a whole directory was deleted.
@@ -95,6 +109,7 @@ export function buildGraph(files: Map<string, string>, matchesTest: (file: strin
   const codeFolders = new Set([...files.keys()].map((f) => path.dirname(f)));
   const readsPaths = new Set<string>();
   const edges = new Map<string, string[]>();
+  const unresolvedImports: { file: string; specifier: string }[] = [];
   for (const [file, raw] of files) {
     const folder = testFolder(file);
     if (folder) testFolders.add(folder);
@@ -106,8 +121,9 @@ export function buildGraph(files: Map<string, string>, matchesTest: (file: strin
       if (PATH_READ.test(code)) readsPaths.add(file);
     }
     const deps: string[] = [];
-    for (const specifier of imports(source)) {
-      const dep = resolveImport(files, file, specifier);
+    for (const specifier of new Set(imports(source))) {
+      if (isUnfollowed(specifier, packages)) unresolvedImports.push({ file, specifier });
+      const dep = /^\.\.?(?:\/|$)/.test(specifier) ? resolveImport(files, file, specifier) : undefined;
       if (dep) deps.push(dep);
     }
     edges.set(file, deps);
@@ -127,7 +143,8 @@ export function buildGraph(files: Map<string, string>, matchesTest: (file: strin
       for (const dep of edges.get(file)!) stack.push(dep);
     }
   }
-  return { tests, testFolders: [...testFolders].sort(), testFolder, matchesTest, codeFolders, reachedBy, alwaysRun };
+  return { tests, testFolders: [...testFolders].sort(), testFolder, matchesTest, codeFolders, reachedBy, alwaysRun,
+    unresolvedImports: unresolvedImports.sort((a, b) => a.file.localeCompare(b.file) || a.specifier.localeCompare(b.specifier)) };
 }
 
 type Graph = ReturnType<typeof buildGraph>;
@@ -143,6 +160,8 @@ function underCode(file: string, folders: Set<string>): boolean {
   return false;
 }
 
+const PROGRAM = /\.(?:py|sh|bash|zsh|rb|pl|php|go|rs|java|kt|cs|c|cc|cpp|swift|ps1|bat)$/i;
+
 function fullReason(file: string, graph: Graph, testFolder?: string, runner?: string): string | null {
   const name = path.basename(file);
   if (file.startsWith(".github/")) return "CI config";
@@ -154,8 +173,10 @@ function fullReason(file: string, graph: Graph, testFolder?: string, runner?: st
     if (testFolder && !graph.matchesTest(file)) return "test support";
   } else {
     if (/(?:^|\/)(?:fixtures|__fixtures__|__snapshots__)\//.test(file)) return "fixture or snapshot";
-    if (/\.md$/i.test(file) || /(?:^|\/)docs\//.test(file)) return null;
+    if (/\.md$/i.test(file) || (/(?:^|\/)docs\//.test(file) && !PROGRAM.test(file))) return null;
     if (underCode(file, graph.codeFolders)) return "non-code file under code";
+    // The graph cannot say who uses it: a test may start this program or read this file.
+    return "unsupported file";
   }
   return null;
 }
@@ -193,7 +214,7 @@ export function replay(graph: Graph, pulls: Pull[], rules = DEFAULT_KINDS, runne
   // A missing duration is unknown. Treating it as zero would manufacture a time saving.
   const seconds = (selected: string[]) => selected.reduce((sum, t) => sum + times!.get(t)!, 0);
   const totalSeconds = timedTests === tests.length ? seconds(tests) : 0;
-  const prs = pulls.map(({ number, title, files }) => {
+  const prs = pulls.map(({ number, title, files, ciSkipped }) => {
     const reasons: string[] = [];
     const reasonKinds = new Set<string>();
     const affected = new Set(alwaysRun);
@@ -208,13 +229,15 @@ export function replay(graph: Graph, pulls: Pull[], rules = DEFAULT_KINDS, runne
       }
       for (const test of reachedBy.get(file) ?? []) affected.add(test);
     }
-    const forcedFull = reasons.length > 0;
-    const skippedAlready = !forcedFull && !files.some(isCode);
+    // What CI did is evidence. Without it, a docs-only change is only presumed to skip the tests.
+    const skippedAlready = ciSkipped ?? (reasons.length === 0 && !files.some(isCode));
+    const skipEvidence = skippedAlready ? (ciSkipped === undefined ? "inferred" : "measured") : null;
+    const forcedFull = !skippedAlready && reasons.length > 0;
     let selected: string[] = [];
     if (forcedFull) selected = tests;
     else if (!skippedAlready) selected = tests.filter((t) => affected.has(t));
     return {
-      number, title, kind: classify(files, rules), forcedFull, skippedAlready, reasons, reasonKinds: [...reasonKinds], selected,
+      number, title, kind: classify(files, rules), forcedFull, skippedAlready, skipEvidence, reasons, reasonKinds: [...reasonKinds], selected,
       fileShare: skippedAlready ? null : selected.length / tests.length,
       timeShare: !skippedAlready && totalSeconds > 0 ? seconds(selected) / totalSeconds : null,
     };
@@ -241,6 +264,8 @@ export function replay(graph: Graph, pulls: Pull[], rules = DEFAULT_KINDS, runne
     note: "Report only: selection replay does not change what CI runs.",
     rules, testFolders: [...testFolders].sort(), testCount: tests.length, alwaysRun: [...alwaysRun], timedTests,
     prs, kinds, overall: summary("overall", prs), topFanIn, warnings: topFanIn.filter((f) => f.share > 0.5),
+    measuredSkips: prs.filter((pr) => pr.skipEvidence === "measured").length,
+    unresolvedImports: graph.unresolvedImports,
     highFanInCount: fanIn.filter((f) => f.share > 0.5).length,
   };
 }
@@ -255,6 +280,13 @@ export function renderReplay(report: ReturnType<typeof replay>): string {
     Object.entries(report.rules).map(([k, v]) => `${k}=${v.join(",")}`).join("  "),
     "Medians use the ledger's nearest-rank p50 over PRs that run tests. Unforced leaves forced full runs out.",
   ];
+  if (report.overall.skippedAlready) lines.push(`Skipped already: ${report.measuredSkips} measured (ciSkipped in --prs-file), ${report.overall.skippedAlready - report.measuredSkips} inferred from docs-only paths. Check an inferred skip against its CI run.`);
+  const missed = report.unresolvedImports;
+  if (missed.length) {
+    lines.push(`WARNING ${missed.length} imports were not followed (a path alias, a base folder or a workspace name), so the selections can be too low:`);
+    for (const m of missed.slice(0, 10)) lines.push(`  ${m.file}: ${m.specifier}`);
+    if (missed.length > 10) lines.push(`  and ${missed.length - 10} more (--json lists all)`);
+  }
   const timed = report.timedTests !== null;
   if (timed) lines.push(`Timings for ${report.timedTests}/${report.testCount} tests. Time share needs every test timed and a positive total.`);
   const table = [["kind", "PRs", "full", "skipped already", "median files", "unforced files", ...(timed ? ["median time"] : []), "forced full by reason (PRs)"]];

@@ -18,6 +18,8 @@ python3 scripts/podcast_transcribe.py "EPISODE_URL_OR_FILE"
 - When no published transcript exists, download the public RSS enclosure and transcribe chunked audio. The default `auto` mode prefers the local Ollama speech model, then falls back to OpenAI when an API key is configured.
 - If automatic matching is missing or ambiguous, stop. Ask the user for the RSS feed, direct public audio URL, or local media rather than guessing.
 - Spotify-exclusive episodes with no public source are unsupported.
+- Feed, transcript and audio URLs must be public HTTP or HTTPS. The script refuses other schemes, private addresses and redirects to them, because a publisher controls these URLs. If it refuses one, tell the user. Do not fetch that URL another way. For a file on this computer or on a private server, ask the user for the local file.
+- If the script says that this computer uses a proxy, ask the user whether the proxy blocks private addresses. Set `PODCAST_TRUST_PROXY=1` only if they say yes. The script then checks each address that it can look up, but the proxy makes the connection.
 
 ## Common tasks
 

@@ -12,6 +12,8 @@ For the command line, run that same script directly, so the plugin and CLI do no
 
 Spotify is used only as an episode identifier: the script reads Spotify metadata, matches the episode against Apple's public podcast catalog, and pulls audio/transcript from the publisher's public RSS feed. It never downloads or records Spotify's stream, and Spotify-exclusive episodes with no public source are unsupported.
 
+A feed can name any URL, so the script opens only public HTTP and HTTPS addresses for feeds, transcripts and audio. It checks each redirect too. For a private feed, download the file and pass its local path. Behind a proxy, the script cannot check the address that the proxy opens. Set `PODCAST_TRUST_PROXY=1` only if your proxy blocks private addresses.
+
 ## Claude Code install
 
 ```bash

@@ -146,6 +146,11 @@ export function parseRuns(body: unknown): RawRun[] {
   return body.workflow_runs.map(toRawRun).filter((r): r is RawRun => r !== null);
 }
 
+/** How many jobs GitHub says the attempt has. A pull that read fewer must say so. */
+export function jobsTotal(body: unknown): number {
+  return (isObj(body) ? num(body.total_count) : null) ?? 0;
+}
+
 export function parseJobs(body: unknown): RawJob[] {
   if (!isObj(body) || !Array.isArray(body.jobs)) throw new Error("GitHub jobs response: no jobs array");
   return body.jobs.map(toRawJob).filter((j): j is RawJob => j !== null);
@@ -197,6 +202,12 @@ export interface LedgerRun {
   jobSeconds: number;
   jobs: LedgerJob[];
   url: string | null;
+  /** Later attempts only: jobs GitHub lists again from an earlier attempt, left out of `jobs`. Absent on lines written before this was split. */
+  carriedJobs?: number;
+  /** Set only when GitHub has more jobs than were read, so every total here is too low. */
+  jobsTotal?: number;
+  /** Set when GitHub did not return the attempt. It holds no times, and each pull tries it again. */
+  unread?: true;
 }
 
 function toLedgerJob(v: unknown): LedgerJob | null {
@@ -256,6 +267,9 @@ function toLedgerRun(v: unknown): LedgerRun | null {
     jobSeconds,
     jobs,
     url: str(v.url),
+    ...(num(v.carriedJobs) === null ? {} : { carriedJobs: num(v.carriedJobs)! }),
+    ...(num(v.jobsTotal) === null ? {} : { jobsTotal: num(v.jobsTotal)! }),
+    ...(v.unread === true ? { unread: true as const } : {}),
   };
 }
 
@@ -275,9 +289,15 @@ export function runKey(runId: number, attempt: number): string {
   return `${runId}:${attempt}`;
 }
 
-/** One completed run and its jobs, as one ledger line. */
-export function normaliseRun(run: RawRun, jobs: RawJob[], stepFloor = STEP_FLOOR_SECONDS): LedgerRun {
+/**
+ * One completed run attempt and its jobs, as one ledger line. "Re-run failed jobs" makes a new
+ * attempt that lists the jobs it did not run again too, with their old start and end times. They
+ * cost nothing the second time, so a job that started before a later attempt did is left out.
+ */
+export function normaliseRun(run: RawRun, listed: RawJob[], total = 0, stepFloor = STEP_FLOOR_SECONDS): LedgerRun {
   const attempt = run.run_attempt;
+  const again = attempt > 1 && run.run_started_at !== null;
+  const jobs = again ? listed.filter((j) => j.started_at === null || Date.parse(j.started_at) >= Date.parse(run.run_started_at!)) : listed;
   const ledgerJobs: LedgerJob[] = jobs.map((j) => ({
     name: j.name,
     conclusion: j.conclusion ?? null,
@@ -310,11 +330,67 @@ export function normaliseRun(run: RawRun, jobs: RawJob[], stepFloor = STEP_FLOOR
     startedAt: run.run_started_at ?? null,
     completedAt: lastDone,
     wallSeconds: seconds(runStart, lastDone),
-    queueSeconds: seconds(run.created_at, started[0]),
+    queueSeconds: seconds(again ? run.run_started_at : run.created_at, started[0]),
     jobSeconds: ledgerJobs.reduce((a, j) => a + (j.seconds ?? 0), 0),
     jobs: ledgerJobs,
     url: run.html_url ?? null,
+    ...(again ? { carriedJobs: listed.length - jobs.length } : {}),
+    ...(total > listed.length ? { jobsTotal: total } : {}),
   };
+}
+
+/**
+ * The line for an attempt that GitHub did not return, so the gap stays in the ledger. `known` is
+ * false when even its start is unknown: then it ran some time before the run's latest attempt.
+ */
+export function unreadRun(run: RawRun, attempt: number, known: boolean): LedgerRun {
+  const line = normaliseRun({ ...run, run_attempt: attempt }, []);
+  return {
+    ...line, conclusion: known ? line.conclusion : null, startedAt: known ? line.startedAt : null,
+    completedAt: known ? line.completedAt : run.run_started_at, wallSeconds: null, queueSeconds: null, unread: true,
+  };
+}
+
+/** True when some of the attempt's jobs are not in the line, so its times cannot be used. */
+export function isPartial(r: LedgerRun): boolean {
+  return r.unread === true || r.jobsTotal !== undefined;
+}
+
+/** True when the attempt ran in the window, or can have: a lost attempt may have no start time. */
+export function mayBeIn(r: LedgerRun, w: { from: string; to: string }): boolean {
+  if (r.unread && r.attempt > 1 && !r.startedAt) return r.createdAt < w.to && (r.completedAt ?? w.from) >= w.from;
+  return ranAt(r) >= w.from && ranAt(r) < w.to;
+}
+
+/** When the attempt ran. A rerun keeps its run's creation time, which can be 30 days earlier. */
+export function ranAt(r: Pick<LedgerRun, "attempt" | "createdAt" | "startedAt">): string {
+  return r.attempt > 1 && r.startedAt ? r.startedAt : r.createdAt;
+}
+
+/** owner/name in lower case, from the run's own link. Null when the line does not say. */
+export function repoOf(r: Pick<LedgerRun, "url">): string | null {
+  return /\/([^/]+\/[^/]+)\/actions\/runs\/\d+/.exec(r.url ?? "")?.[1]!.toLowerCase() ?? null;
+}
+
+/** True for a rerun's line that may repeat the jobs of the attempt before it. */
+export function mayRepeatJobs(r: LedgerRun): boolean {
+  return r.attempt > 1 && r.carriedJobs === undefined;
+}
+
+/** What the lines of a ledger leave out. Each gap makes a cost wrong, so the reader is told. */
+export function coverageGaps(runs: LedgerRun[], all: LedgerRun[] = runs): string[] {
+  const keys = new Set(all.map((r) => r.key));
+  const missing = new Set<string>();
+  for (const r of runs) for (let n = 1; n < r.attempt; n++) if (!keys.has(runKey(r.runId, n))) missing.add(runKey(r.runId, n));
+  const partial = runs.filter((r) => r.jobsTotal !== undefined).length;
+  const repeated = runs.filter(mayRepeatJobs).length;
+  const out: string[] = [];
+  if (missing.size) out.push(`${missing.size} earlier attempt(s) are not in the ledger, so costs and failures are a lower bound. Pull again to add them.`);
+  const unread = runs.filter((r) => r.unread).length;
+  if (unread) out.push(`${unread} attempt(s) could not be read from GitHub, so costs and failures are a lower bound. Each pull that covers them tries again.`);
+  if (partial) out.push(`${partial} run(s) hold only part of their jobs, so costs are a lower bound.`);
+  if (repeated) out.push(`${repeated} rerun(s) were read before reruns were split, so jobs that did not run again may be counted twice. Pull again to correct them.`);
+  return out;
 }
 
 // ── Day files ─────────────────────────────────────────────────────────────
@@ -398,7 +474,7 @@ function isSpeed(conclusion: string | null): boolean {
 }
 
 export function jobStats(runs: LedgerRun[], window: { from: string; to: string }, prev: { from: string; to: string }): SeriesStat[] {
-  const inWin = (r: LedgerRun, w: { from: string; to: string }): boolean => r.createdAt >= w.from && r.createdAt < w.to;
+  const inWin = (r: LedgerRun, w: { from: string; to: string }): boolean => ranAt(r) >= w.from && ranAt(r) < w.to;
   const series = new Map<string, { cur: number[]; ok: number[]; prev: number[]; failures: number }>();
   for (const r of runs) {
     for (const j of r.jobs) {
@@ -443,7 +519,7 @@ export interface StepStat {
 export function stepStats(runs: LedgerRun[], window: { from: string; to: string }): StepStat[] {
   const m = new Map<string, { all: number[]; ok: number[] }>();
   for (const r of runs) {
-    if (r.createdAt < window.from || r.createdAt >= window.to) continue;
+    if (ranAt(r) < window.from || ranAt(r) >= window.to) continue;
     for (const j of r.jobs) {
       if (!counts(j.conclusion)) continue;
       for (const s of j.steps) {
@@ -500,7 +576,7 @@ export function changePoints(
   }
   const out: ChangePoint[] = [];
   for (const [key, pts] of series) {
-    pts.sort((a, b) => a.r.createdAt.localeCompare(b.r.createdAt));
+    pts.sort((a, b) => ranAt(a.r).localeCompare(ranAt(b.r)));
     let best: ChangePoint | null = null;
     for (let i = k; i + k <= pts.length; i++) {
       const before = quantile(pts.slice(i - k, i).map((p) => p.s), 0.5)!;
@@ -511,7 +587,7 @@ export function changePoints(
       if (!best || Math.abs(change) > Math.abs(best.change)) {
         const [workflow, job] = key.split("\u0000") as [string, string];
         const first = pts[i]!.r;
-        best = { workflow, job, sha: first.sha, title: first.title, createdAt: first.createdAt, before, after, change };
+        best = { workflow, job, sha: first.sha, title: first.title, createdAt: ranAt(first), before, after, change };
       }
     }
     if (best) out.push(best);
@@ -536,7 +612,7 @@ export interface Cohort {
  * job each one ran, so every median covers runs that did comparable work.
  */
 export function cohorts(runs: LedgerRun[], window: { from: string; to: string }): Cohort[] {
-  const inWin = runs.filter((r) => r.createdAt >= window.from && r.createdAt < window.to && r.conclusion === "success" && r.wallSeconds !== null);
+  const inWin = runs.filter((r) => ranAt(r) >= window.from && ranAt(r) < window.to && r.conclusion === "success" && r.wallSeconds !== null);
   const byWorkflow = new Map<string, LedgerRun[]>();
   for (const r of inWin) byWorkflow.set(r.workflow, [...(byWorkflow.get(r.workflow) ?? []), r]);
   const out: Cohort[] = [];
@@ -587,13 +663,17 @@ export function renderReport(
   const from = new Date(opts.now.getTime() - opts.days * 86_400_000).toISOString();
   const prevFrom = new Date(opts.now.getTime() - 2 * opts.days * 86_400_000).toISOString();
   const win = { from, to };
-  const cur = runs.filter((r) => r.createdAt >= from && r.createdAt < to);
+  const cur = runs.filter((r) => ranAt(r) >= from && ranAt(r) < to);
+  const repos = [...new Set(runs.map(repoOf).filter((r): r is string => r !== null))].sort();
   const out: string[] = [];
   out.push(`# CI report — last ${opts.days} days to ${to.slice(0, 10)}`, "");
   out.push(
-    `From \`${opts.source ?? "the ledger"}\` (${cur.length} runs in the window, ${runs.length} loaded). Times are runner time from the GitHub API. Total minutes count passed and failed jobs; medians count passed jobs only; skipped and cancelled jobs are left out. Runs still going when the ledger was pulled are not in it yet, and fast runs finish first, so the newest hours lean fast: pull again later before trusting them.`,
+    `From \`${opts.source ?? "the ledger"}\`${repos.length ? ` for ${repos.map((r) => `\`${r}\``).join(", ")}` : ""} (${cur.length} runs in the window, ${runs.length} loaded; each attempt of a rerun is one run). Times are runner time from the GitHub API. Total minutes count passed and failed jobs; medians count passed jobs only; skipped and cancelled jobs are left out. Runs still going when the ledger was pulled are not in it yet, and fast runs finish first, so the newest hours lean fast: pull again later before trusting them.`,
     "",
   );
+
+  const gaps = coverageGaps(runs.filter((r) => mayBeIn(r, win)), runs);
+  if (gaps.length) out.push("**Not complete:**", "", ...gaps.map((g) => `- ${g}`), "");
 
   const byWorkflow = new Map<string, LedgerRun[]>();
   for (const r of cur) byWorkflow.set(r.workflow, [...(byWorkflow.get(r.workflow) ?? []), r]);

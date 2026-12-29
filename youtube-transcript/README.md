@@ -55,7 +55,7 @@ python .\skills\youtube-transcript\scripts\yt_transcribe.py "https://www.youtube
 
 ## Frame notes
 
-`skills/youtube-transcript/scripts/video_frames.py` picks the frames of a video where the picture changes (slides, diagrams, code, demos). It merges repeats, and writes a notes file with each frame's time, image hash, a link to that moment, and the transcript lines said near it. The agent then reads each frame and fills in the readable text and what it shows. See the skill's "Frame notes" section.
+`skills/youtube-transcript/scripts/video_frames.py` picks the frames of a video where the picture changes (slides, diagrams, code, demos). It merges repeats, and writes a notes file with each frame's time, image hash, a link to that moment, and the transcript lines said near it. The agent then reads each frame and fills in the readable text and what it shows. Each run writes a new folder, so notes that you checked stay as they are. See the skill's "Frame notes" section.
 
 ```bash
 python skills/youtube-transcript/scripts/video_frames.py "https://www.youtube.com/watch?v=AgQ4cwL5eOM" --transcript "TITLE.transcript.md"

@@ -60,8 +60,8 @@ It lists every function in TypeScript, JavaScript and Python production files
 and counts who uses each one. It flags functions that nothing uses, functions
 that only tests use, exports that are used only in their own file, and
 functions with the same body, the same shape or a near copy elsewhere.
-`--batches DIR` writes one table per folder for a reviewer to walk. It changes
-no file. `--json` gives the rows to a script.
+`--batches DIR` writes one table per folder for a reviewer to walk, and a
+`manifest.json` of what each table holds. It changes no source file. `--json` gives the rows to a script.
 
 Tests for both scanners: `python3 -m unittest discover -s subtract/skills/subtract/tests`.
 

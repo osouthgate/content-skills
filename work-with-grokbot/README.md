@@ -74,6 +74,9 @@ python3 "$R" check results/<id>.md           # validate a file
 ## Webhook round trip
 
 1. **`send.sh`** — queues the task; prints **request id** and **HTTP status** (two lines).
+   Exit 0 is queued, 1 is not queued, 3 is unknown (timeout or server error): the bot may
+   have the task, so look for the report before you send again. It stops after 30 seconds
+   (`GROKBOT_TIMEOUT_SECS`).
    JSON includes `id`, `task`, `reply_to` (`~/.claude/grokbot-inbox/<bot>/`), and `source`.
 2. **Bot** — writes `~/.claude/grokbot-inbox/<bot>/<id>.md` (YAML front matter + body).
    Screenshots may sit beside it as `<id>-*.png`. Status may update in place (`blocked` → `done`).
@@ -91,6 +94,12 @@ chmod +x "$ROOT"/*.sh
   -- "Open in a real browser and confirm the headline"
 # line 1: request id
 # line 2: HTTP status
+
+# Private text: not in the command line
+"$ROOT/send.sh" --task-file task.txt
+
+# Try it with a server of your own on this machine; the real URL and secret are not read
+"$ROOT/send.sh" --mock http://127.0.0.1:8080/ -- "test"
 
 "$ROOT/inbox.sh" wait 20251207T120000-ab12
 "$ROOT/inbox.sh" list --bot claudey

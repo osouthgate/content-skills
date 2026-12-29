@@ -75,6 +75,102 @@ function pushWithoutBranchFilter(on: string[]): boolean {
   return false;
 }
 
+/** Recognise the simple YAML mapping keys used by Actions, including quoted ones. */
+function field(line: string): { key: string; value: string; block: string[] } | undefined {
+  const text = line.replace(/("(?:\\.|[^"\\])*"|'(?:''|[^'])*')|(?:^|\s)#.*$/g, (_part, quoted: string | undefined) => quoted ?? "");
+  const match = /^\s*(?:"([\w-]+)"|'([\w-]+)'|([\w-]+))\s*:\s*(.*)$/.exec(text);
+  if (match) return { key: (match[1] ?? match[2] ?? match[3])!, value: match[4]!.trim(), block: [] };
+}
+
+function blockField(lines: string[], key: string): ReturnType<typeof field> {
+  const indent = Math.min(...lines.map(indentOf));
+  for (let i = 0; i < lines.length; i++) {
+    if (indentOf(lines[i]!) !== indent) continue;
+    const entry = field(lines[i]!);
+    if (entry?.key !== key) continue;
+    for (let j = i + 1; j < lines.length; j++) {
+      const line = lines[j]!;
+      // YAML permits an indentless sequence under a mapping key.
+      if (indentOf(line) < indent || (indentOf(line) === indent && !/^\s*-(?:\s|$)/.test(line))) break;
+      entry.block.push(line);
+    }
+    return entry;
+  }
+}
+
+/** Split a flow map/list at its own commas, not those in nested maps, lists or quoted values. */
+function flowParts(value: string, open: string, close: string): string[] {
+  if (!value.startsWith(open) || !value.endsWith(close)) return [];
+  const body = value.slice(1, -1);
+  const parts: string[] = [];
+  let start = 0, depth = 0, quote = "";
+  for (let i = 0; i < body.length; i++) {
+    const char = body[i]!;
+    if (quote) {
+      if (quote === '"' && char === "\\") i++;
+      else if (char === quote) {
+        if (quote === "'" && body[i + 1] === "'") i++;
+        else quote = "";
+      }
+    } else if (char === '"' || char === "'") quote = char;
+    else if (char === "{" || char === "[") depth++;
+    else if (char === "}" || char === "]") depth--;
+    else if (char === "," && depth === 0) {
+      parts.push(body.slice(start, i).trim());
+      start = i + 1;
+    }
+  }
+  parts.push(body.slice(start).trim());
+  return parts;
+}
+
+function child(entry: NonNullable<ReturnType<typeof field>>, key: string): ReturnType<typeof field> {
+  if (!entry.value) return blockField(entry.block, key);
+  return flowParts(entry.value, "{", "}").map(field).find((part) => part?.key === key);
+}
+
+/** Only the types belonging to the pull_request event; not a sibling event's or a value's text. */
+function pullRequestTypes(on: string[]): string[] {
+  const entry = field(on[0] ?? "");
+  if (!entry) return [];
+  entry.block = on.slice(1);
+  const request = child(entry, "pull_request");
+  const types = request && child(request, "types");
+  if (!types) return [];
+  const items = types.value
+    ? flowParts(types.value, "[", "]")
+    : types.block.map((line) => /^\s*-\s+(.+?)\s*(?:\s+#.*)?$/.exec(line)?.[1] ?? "");
+  return items.flatMap((item) => {
+    const match = /^(?:"([a-z_]+)"|'([a-z_]+)'|([a-z_]+))$/.exec(item.trim());
+    return match ? [(match[1] ?? match[2] ?? match[3])!] : [];
+  });
+}
+
+/** A literal background true or a parallel group on an actual step, not nested inputs or shell text. */
+function hasParallelSteps(job: Job): boolean {
+  const steps = blockField(job.body, "steps");
+  if (!steps) return false;
+  const isParallel = (entry: NonNullable<ReturnType<typeof field>>): boolean =>
+    !!child(entry, "parallel") || /^true$/i.test(child(entry, "background")?.value ?? "");
+  if (steps.value) return flowParts(steps.value, "[", "]").some((value) => isParallel({ key: "", value, block: [] }));
+  const indent = Math.min(...steps.block.map(indentOf));
+  for (let i = 0; i < steps.block.length; i++) {
+    const line = steps.block[i]!;
+    const match = /^\s*-(?:\s+|$)/.exec(line);
+    if (!match || indentOf(line) !== indent) continue;
+    const body = [];
+    const first = line.slice(match[0].length);
+    for (let j = i + 1; j < steps.block.length && indentOf(steps.block[j]!) > indent; j++) body.push(steps.block[j]!);
+    if (first.trimStart().startsWith("{")) {
+      if (isParallel({ key: "", value: first.trim(), block: [] })) return true;
+      continue;
+    }
+    if (first) body.unshift(" ".repeat(match[0].length) + first);
+    if (isParallel({ key: "", value: "", block: body })) return true;
+  }
+  return false;
+}
+
 export function scanWorkflow(file: string, text: string): Hint[] {
   const hints: Hint[] = [];
   const { top, jobs } = outline(text);
@@ -88,6 +184,14 @@ export function scanWorkflow(file: string, text: string): Hint[] {
       null,
       "double-trigger",
       "Runs on both `push` (no `branches:` filter) and `pull_request`: a commit on a PR branch can run twice. Check the ledger for the same commit with both events on a non-default branch. Before filtering push to the default branch, confirm the required check is the pull_request one and that the push run has no side effect the PR run lacks (preview deploy, tagged image, cache warm).",
+    );
+  }
+
+  if (onPullRequest(on) && pullRequestTypes(on).includes("edited")) {
+    add(
+      null,
+      "edited-trigger",
+      "`pull_request` lists the `edited` type, so a change to the PR title or description runs CI again. Check what reads it (a title lint, a base-branch change). Keep `edited` only for the job that needs it.",
     );
   }
 
@@ -129,8 +233,8 @@ export function scanWorkflow(file: string, text: string): Hint[] {
       add(job.name, "unstable-cache-key", "A cache key that holds the commit or run id is new on every run, and there is no `restore-keys` fallback, so it never hits. Check the cache's hit rate in a job log; a key on the lock file's hash is stable until the inputs change.");
     }
     const runSteps = (body.match(/^\s*(?:-\s+)?run\s*:/gm) ?? []).length;
-    if (runSteps >= 10 && !/^\s*(strategy|needs)\s*:/m.test(body)) {
-      add(job.name, "long-serial-job", `${runSteps} run steps in one job, one after another. If the ledger shows this job sets the wall time, check whether independent groups can run as parallel jobs (each still required, none dropped).`);
+    if (runSteps >= 10 && !/^\s*(strategy|needs)\s*:/m.test(body) && !hasParallelSteps(job)) {
+      add(job.name, "long-serial-job", `${runSteps} run steps in one job, one after another. If the ledger shows this job sets the wall time, check whether independent groups can run at the same time, as \`parallel:\` steps in this job or as parallel jobs (each still required, none dropped).`);
     }
   }
   return hints;

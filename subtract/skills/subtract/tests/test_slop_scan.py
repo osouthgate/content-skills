@@ -1,8 +1,14 @@
+import contextlib
 import importlib.util
+import io
+import json
 import os
+import shutil
+import subprocess
 import tempfile
 import unittest
 from pathlib import Path
+from unittest.mock import patch
 
 HERE = Path(__file__).resolve().parents[1] / "scripts" / "slop_scan.py"
 spec = importlib.util.spec_from_file_location("slop_scan", HERE)
@@ -176,6 +182,52 @@ class SlopScanTest(unittest.TestCase):
         self.assertIsNone(slop.NOISE.match("#include <stdio.h>"))
         self.assertIsNone(slop.NOISE.match("*args,"))
         self.assertIsNotNone(slop.NOISE.match("# a comment"))
+
+    def test_nothing_is_read_through_a_symlink(self):
+        repo, outside = Path(self.root) / "repo", Path(self.root) / "outside"
+        write(repo, "src/one.ts", "export function fine() { return 1; }\n")
+        write(repo, "kept/one.ts", "export function fine() { return 1; }\n")
+        write(outside, "one.ts", "export function canary() { return other(); }\n" * 700)
+        git = ["git", "-C", str(repo)]
+        subprocess.run([*git, "init", "-q"], check=True)
+        subprocess.run([*git, "add", "-A"], check=True)
+        shutil.rmtree(repo / "src")
+        (repo / "src").symlink_to(outside, target_is_directory=True)
+        for with_git in (True, False):
+            if not with_git:
+                shutil.rmtree(repo / ".git")
+            res = slop.scan(str(repo), [], 8, 600)
+            self.assertNotIn("canary", json.dumps(res))
+            self.assertEqual(res["files_scanned"], 1)
+            self.assertTrue(res["not_scanned"][0].startswith("src"), res["not_scanned"])
+            self.assertIn("Not scanned", slop.render(res, 10, 600))
+        for path in ("src", "src/one.ts", str(outside), "../outside"):
+            with contextlib.redirect_stderr(io.StringIO()) as err:
+                self.assertEqual(slop.main(["--root", str(repo), path]), 2, path)
+            self.assertNotIn("canary", err.getvalue())
+
+    def test_a_file_swapped_for_a_symlink_after_the_listing_is_not_read(self):
+        write(self.root, "repo/one.ts", "export function fine() { return 1; }\n")
+        write(self.root, "outside/one.ts", "export function canary() { return other(); }\n" * 700)
+        repo = Path(self.root) / "repo"
+        (repo / "one.ts").unlink()
+        (repo / "one.ts").symlink_to(Path(self.root) / "outside/one.ts")
+        with self.assertRaises(OSError):
+            slop.read_inside(str(repo), "one.ts")
+        with self.assertRaises(OSError):
+            slop.read_inside(str(repo), "../outside/one.ts")
+
+    def test_a_git_folder_in_the_environment_does_not_change_the_selection(self):
+        repo, other = Path(self.root) / "repo", Path(self.root) / "other"
+        for folder in (repo, other):
+            write(folder, "a/one.ts", "export function fine() { return 1; }\n")
+            subprocess.run(["git", "-C", str(folder), "init", "-q"], check=True)
+        write(repo, ".gitignore", "a/\n")
+        write(repo, "one.ts", "export function fine() { return 1; }\n")
+        subprocess.run(["git", "-C", str(other), "add", "-A"], check=True)
+        with patch.dict(os.environ, {"GIT_DIR": str(other / ".git"), "GIT_WORK_TREE": str(repo)}):
+            res = slop.scan(str(repo), [], 8, 600)
+        self.assertEqual(res["files_scanned"], 1)
 
 
 if __name__ == "__main__":

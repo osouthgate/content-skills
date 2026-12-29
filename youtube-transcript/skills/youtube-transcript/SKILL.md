@@ -96,7 +96,7 @@ Use this when a transcript is not enough because the video shows things that nob
    python scripts/video_frames.py "https://www.youtube.com/watch?v=VIDEO_ID" --transcript "OUT/TITLE.transcript.md" --output-dir "OUT"
    ```
 
-   This writes `OUT/TITLE.frames/` with `frames/frame-NN.png`, `frames.json` and `TITLE.frame-notes.md`. A local `.mp4` path works too. The script looks at the video twice a second. It takes a frame when part of the picture changes and then holds still for a second, so it catches new slides and slide builds. It also takes at least one frame each minute. It merges a slide that is shown again, and keeps every time it was shown. The downloaded video is deleted afterwards. A local file is never deleted.
+   This writes `OUT/TITLE.SOURCE.r1.frames/` with `frames/frame-NN.png`, `frames.json` and `TITLE.frame-notes.md`, and prints the path of the notes. `SOURCE` is the YouTube ID, or a hash of a local file. Each run makes a new folder (`r2`, `r3`) and never changes an older one, so checked notes stay as they are. Use the folder of the last run that you want, and tell the user which one it is. A local `.mp4` path works too. The script looks at the video twice a second. It takes a frame when part of the picture changes and then holds still for a second, so it catches new slides and slide builds. It also takes at least one frame each minute. It merges a slide that is shown again, and keeps every time it was shown. The downloaded video is deleted afterwards. A local file is never deleted.
 
    **Set a crop for a talk with a speaker on screen.** Without one, the speaker's movement makes hundreds of frames. Run once with `--max-frames 5`, open one frame that shows a slide, and give the slide area as `--crop W:H:X:Y` (width, height, left, top, in the video's pixels). Then run again with the crop. On a 17-minute talk, the crop took the result from 150 noisy frames (the limit) to 83 useful ones.
 
@@ -115,6 +115,6 @@ Options:
 - `--settle 2` needs a change to hold still for 2 seconds, which gives fewer frames from animation. The default is 1.
 - `--tolerance 0.02` merges more near-repeats, such as fade frames. The default is 0.01 (1% of the picture).
 - `--max-gap 30` takes a frame at least every 30 seconds, for demos that change slowly.
-- `--describe ollama --ollama-model gemma4` has a local vision model write a first draft into each frame, for a user who wants nothing sent to a cloud model. Treat the draft as unchecked: do steps 3 and 4 on it all the same.
+- `--describe ollama --ollama-model gemma4` has a local vision model write a first draft into each frame, for a user who wants nothing sent to a cloud model. Treat the draft as unchecked: do steps 3 and 4 on it all the same. The frames go to a model on this machine only. `--allow-remote-ollama` permits another machine in `--ollama-host`: use it only when the user asks for that.
 - Do not use OCR (for example Tesseract) as the notes. Raw OCR of real slides has been found unusable.
 

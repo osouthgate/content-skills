@@ -212,3 +212,31 @@ test("path reads and process calls in tests always run, while application reads 
   const r = replay(buildGraph(files, (f) => f.startsWith("tests/")), [{ number: 1, title: "", files: ["other.ts"] }]);
   assert.deepEqual(r.prs[0]!.selected, pinned);
 });
+
+test("a changed program in another language runs everything: nothing shows that CI skipped it", () => {
+  const graph = buildGraph(new Map(Object.entries({
+    "test/build.test.ts": "import { spawnSync } from 'node:child_process'; spawnSync('python3', ['tools/build.py']);",
+    "test/other.test.ts": "",
+  })), (f) => f.endsWith(".test.ts"));
+  const all = ["test/build.test.ts", "test/other.test.ts"];
+  const one = (file: string, extra: Partial<Pull> = {}) => replay(graph, [{ number: 1, title: "", files: [file], ...extra }]).prs[0]!;
+  const tool = one("tools/build.py");
+  assert.deepEqual([tool.skippedAlready, tool.forcedFull, tool.selected], [false, true, all]);
+  assert.deepEqual(tool.reasons, ["unsupported file: tools/build.py"]);
+  assert.deepEqual([one("docs/a.md").skippedAlready, one("docs/a.md").skipEvidence], [true, "inferred"]);
+  const measured = one("tools/build.py", { ciSkipped: true });
+  assert.deepEqual([measured.skippedAlready, measured.skipEvidence, measured.selected], [true, "measured", []]);
+  const ran = one("docs/a.md", { ciSkipped: false });
+  assert.deepEqual([ran.skippedAlready, ran.skipEvidence, ran.selected], [false, null, ["test/build.test.ts"]]);
+});
+
+test("imports the graph cannot follow are listed, and real packages are not", (t) => {
+  const root = fixture(t);
+  writeFileSync(join(root, "package.json"), JSON.stringify({ name: "app", dependencies: { react: "1", "@scope/ui": "1", "@app/core": "workspace:*" } }));
+  writeFileSync(join(root, "src/web/page.tsx"), ["react/jsx", "@scope/ui", "node:fs", "fs/promises", "@/hub", "~/hub", "#hub", "@app/core", "src/core/hub"]
+    .map((name) => `import '${name}';`).join("\n"));
+  const args = ["--tests", "test/**/*.test.ts"];
+  const r: ReturnType<typeof replay> = JSON.parse(cli(root, ...args, "--json"));
+  assert.deepEqual(r.unresolvedImports.map((m) => m.specifier).sort(), ["#hub", "@/hub", "@app/core", "src/core/hub", "~/hub"]);
+  assert.match(cli(root, ...args), /5 imports were not followed.*too low[\s\S]*src\/web\/page\.tsx: #hub/);
+});

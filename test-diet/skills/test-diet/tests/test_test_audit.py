@@ -1,8 +1,14 @@
+import contextlib
 import importlib.util
+import io
+import json
 import os
+import shutil
+import subprocess
 import tempfile
 import unittest
 from pathlib import Path
+from unittest.mock import patch
 
 HERE = Path(__file__).resolve().parents[1] / "scripts" / "test_audit.py"
 spec = importlib.util.spec_from_file_location("test_audit", HERE)
@@ -288,6 +294,52 @@ class TestAuditTest(unittest.TestCase):
         )
         write(self.root, "src/a.test.ts", text)
         self.assertEqual(run(self.root)["totals"]["tests"], 2)
+
+    def test_nothing_is_read_through_a_symlink(self):
+        repo, outside = Path(self.root) / "repo", Path(self.root) / "outside"
+        write(repo, "src/one.test.ts", "test('fine', () => {\n  assert.equal(1, 1);\n});\n")
+        write(repo, "kept/one.test.ts", "test('fine', () => {\n  assert.equal(1, 1);\n});\n")
+        write(outside, "one.test.ts", "test('canary', () => {\n});\n")
+        git = ["git", "-C", str(repo)]
+        subprocess.run([*git, "init", "-q"], check=True)
+        subprocess.run([*git, "add", "-A"], check=True)
+        shutil.rmtree(repo / "src")
+        (repo / "src").symlink_to(outside, target_is_directory=True)
+        for with_git in (True, False):
+            if not with_git:
+                shutil.rmtree(repo / ".git")
+            res = run(str(repo))
+            self.assertNotIn("canary", json.dumps(res))
+            self.assertEqual(res["files_scanned"], 1)
+            self.assertTrue(res["not_scanned"][0].startswith("src"), res["not_scanned"])
+            self.assertIn("Not scanned", audit.render(res, 10, 60))
+        for path in ("src", "src/one.test.ts", str(outside), "../outside"):
+            with contextlib.redirect_stderr(io.StringIO()) as err:
+                self.assertEqual(audit.main(["--root", str(repo), path]), 2, path)
+            self.assertNotIn("canary", err.getvalue())
+
+    def test_a_file_swapped_for_a_symlink_after_the_listing_is_not_read(self):
+        write(self.root, "repo/one.test.ts", "test('fine', () => {\n  assert.equal(1, 1);\n});\n")
+        write(self.root, "outside/one.test.ts", "test('canary', () => {\n});\n")
+        repo = Path(self.root) / "repo"
+        (repo / "one.test.ts").unlink()
+        (repo / "one.test.ts").symlink_to(Path(self.root) / "outside/one.test.ts")
+        with self.assertRaises(OSError):
+            audit.read_inside(str(repo), "one.test.ts")
+        with self.assertRaises(OSError):
+            audit.read_inside(str(repo), "../outside/one.test.ts")
+
+    def test_a_git_folder_in_the_environment_does_not_change_the_selection(self):
+        repo, other = Path(self.root) / "repo", Path(self.root) / "other"
+        for folder in (repo, other):
+            write(folder, "a/one.test.ts", "test('fine', () => {\n  assert.equal(1, 1);\n});\n")
+            subprocess.run(["git", "-C", str(folder), "init", "-q"], check=True)
+        write(repo, ".gitignore", "a/\n")
+        write(repo, "one.test.ts", "test('fine', () => {\n  assert.equal(1, 1);\n});\n")
+        subprocess.run(["git", "-C", str(other), "add", "-A"], check=True)
+        with patch.dict(os.environ, {"GIT_DIR": str(other / ".git"), "GIT_WORK_TREE": str(repo)}):
+            res = run(str(repo))
+        self.assertEqual(res["files_scanned"], 1)
 
 
 if __name__ == "__main__":

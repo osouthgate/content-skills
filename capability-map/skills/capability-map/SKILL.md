@@ -28,7 +28,12 @@ Feature: Search
 
 One rule is one line, in the person's words. The test holds the detail. Add an
 `Example:` below a rule only when the person wants those words agreed too.
-`@draft` = not agreed yet, so no proof is needed.
+`@draft` = not agreed yet, so no proof is needed. `@planned` = agreed, but not built
+yet: the words are protected, and no proof is needed until you build it.
+
+Do not write code paths in a rule: they become wrong when code moves. The guide of
+the repo (`AGENTS.md`) says where code is. Start the name of each test with the rule
+id, so that a search for the id finds the test.
 
 ## Which rules to write
 
@@ -41,8 +46,8 @@ the feature goes, in the same change, with the person's yes. Do not make an arch
 
 The script is `scripts/capmap.py`, beside this file.
 
-1. **Find** the rule for the change: `capmap.py list <word>` (part of a file path
-   or id). Do not read all the `.feature` files. A change with no visible behaviour
+1. **Find** the rule for the change: `capmap.py list <word>` (part of a file path,
+   id or title). Try a second word before you say that there is no rule. Do not read all the `.feature` files. A change with no visible behaviour
    (wording, refactor) needs no rule.
 2. **New or changed words:** if the person's request already says a new rule, write
    it in their words and tell them. Otherwise show the exact words and wait for a
@@ -52,12 +57,17 @@ The script is `scripts/capmap.py`, beside this file.
 3. **Build** with your usual skills.
 4. **Prove:** `capmap.py prove <id> -- <test command>`. It records only a pass.
    First see the test fail without the behaviour.
-   Make the command run that one test, and check that it ran at least one.
+   Make the command run that one test. The script refuses output such as "0 tests",
+   but not all test tools say it: check that at least one ran.
+   For a `@planned` rule, then remove `@planned`. That needs no new yes.
    Proof that CI cannot run (load test, monitoring): `capmap.py prove <id> --file
    <report>`, with the measured number in the report. An edit to the report makes
    the proof stale.
 5. **Check:** `capmap.py check`. It runs each proof command again. Report each line
    it prints, as it is. `--cached` skips the commands, so say that you used it.
+   `--base <ref>` also fails on each new, changed or removed agreed rule, and prints
+   an approval for that exact change. Never pass `--approve` or `--approved`, add a
+   label or remove `@draft` without the person's yes.
 
 ## SLAs
 

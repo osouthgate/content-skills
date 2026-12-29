@@ -1,4 +1,6 @@
 """video_frames.py on a made-up local video: changes found, repeats merged, notes written with nearby speech."""
+import hashlib
+import http.server
 import importlib.util
 import json
 from pathlib import Path
@@ -6,7 +8,9 @@ import shutil
 import subprocess
 import sys
 import tempfile
+import threading
 import unittest
+from unittest import mock
 
 ROOT = Path(__file__).resolve().parents[1]
 SCRIPTS = ROOT / "youtube-transcript" / "skills" / "youtube-transcript" / "scripts"
@@ -35,10 +39,16 @@ class VideoFramesTest(unittest.TestCase):
         self.transcript.write_text("# Talk\n\n[0:00:01] Here are the bars.\n[0:00:05] Now the colour chart.\n"
                                    "[0:00:09] A box appears.\n[0:00:13] Back to the bars.\nA line with no time.\n", encoding="utf-8")
 
+    def only(self, out):
+        """The one result folder. Nothing else may be left in the output folder."""
+        folder, = out.iterdir()
+        self.assertRegex(folder.name, r"^talk\.[0-9a-f]{12}\.r1\.frames$")
+        return folder
+
     def test_changes_are_found_repeats_merged_and_notes_written(self):
         out = self.folder / "out"
         self.assertEqual(frames.main([str(self.video), "--transcript", str(self.transcript), "--output-dir", str(out)]), 0)
-        folder = out / "talk.frames"
+        folder = self.only(out)
         data = json.loads((folder / "frames.json").read_text())
         self.assertEqual([f["file"] for f in data["frames"]], ["frame-01.png", "frame-02.png", "frame-03.png"])
         self.assertEqual(len(data["frames"][0]["times"]), 2, "the bars shown again are one frame with two times")
@@ -57,10 +67,108 @@ class VideoFramesTest(unittest.TestCase):
     def test_max_frames_stops_and_says_so(self):
         out = self.folder / "out"
         frames.main([str(self.video), "--output-dir", str(out), "--max-frames", "1"])
-        data = json.loads((out / "talk.frames/frames.json").read_text())
+        folder = self.only(out)
+        data = json.loads((folder / "frames.json").read_text())
         self.assertEqual(len(data["frames"]), 1)
         self.assertTrue(data["truncated"])
-        self.assertIn("Stopped at 1 frames", (out / "talk.frames/talk.frame-notes.md").read_text())
+        self.assertIn("Stopped at 1 frames", (folder / "talk.frame-notes.md").read_text())
+
+    def files(self, folder):
+        return {str(p.relative_to(folder)): hashlib.sha256(p.read_bytes()).hexdigest() for p in folder.rglob("*") if p.is_file()}
+
+    def test_checked_notes_survive_a_rerun_a_namesake_and_a_failure(self):
+        out = self.folder / "out"
+        frames.main([str(self.video), "--output-dir", str(out)])
+        first = self.only(out)
+        checked = first / "talk.frame-notes.md"
+        checked.write_text(checked.read_text().replace("checked: false", "checked: true"))
+        old_layout = out / "talk.frames/talk.frame-notes.md"
+        old_layout.parent.mkdir()
+        old_layout.write_text("checked: true")
+        before = self.files(out)
+
+        def kept():
+            now = self.files(out)
+            self.assertEqual({name: now.get(name) for name in before}, before)
+
+        frames.main([str(self.video), "--output-dir", str(out), "--crop", "320:180:0:0"])
+        kept()
+        second = first.with_name(first.name.replace(".r1.", ".r2."))
+        self.assertTrue((second / "frames.json").exists())
+        namesake = self.folder / "other/talk.mp4"
+        namesake.parent.mkdir()
+        subprocess.run(["ffmpeg", "-loglevel", "error", "-f", "lavfi", "-i", "testsrc=size=320x180:rate=5:duration=3",
+                        "-pix_fmt", "yuv420p", str(namesake)], check=True)
+        frames.main([str(namesake), "--output-dir", str(out)])
+        kept()
+        self.assertEqual(len(list(out.iterdir())), 4)
+
+        before = self.files(out)
+        listed = sorted(out.iterdir())
+        real_grab, calls = frames.grab, []
+
+        def fail_on_third(*args):
+            calls.append(args)
+            if len(calls) == 3:
+                raise RuntimeError("injected")
+            real_grab(*args)
+
+        with mock.patch.object(frames, "grab", fail_on_third), self.assertRaisesRegex(RuntimeError, "injected"):
+            frames.main([str(self.video), "--output-dir", str(out)])
+        with mock.patch.object(frames, "draft", side_effect=RuntimeError("no model")), self.assertRaisesRegex(RuntimeError, "no model"):
+            frames.main([str(self.video), "--output-dir", str(out), "--describe", "ollama"])
+        self.assertEqual(self.files(out), before)
+        self.assertEqual(sorted(out.iterdir()), listed, "a failed run leaves nothing behind")
+
+    def test_bad_numbers_stop_before_any_work(self):
+        out = self.folder / "out"
+        bad = [(flag, value) for flag in ("--fps", "--settle", "--min-gap", "--max-gap") for value in ("0", "-1", "nan", "inf")]
+        bad += [("--max-gap", "1e-300"), ("--tolerance", "-1"), ("--tolerance", "nan"), ("--max-frames", "0"), ("--max-frames", "-1")]
+        for flag, value in bad:
+            with self.subTest(flag=flag, value=value), mock.patch.object(frames, "fetch_video", side_effect=AssertionError("ran")), \
+                    mock.patch("sys.stderr"), self.assertRaises(SystemExit):
+                frames.main([str(self.video), "--output-dir", str(out), f"{flag}={value}"])
+        self.assertFalse(out.exists())
+
+    def test_frames_go_to_a_local_model_only_unless_the_user_says_so(self):
+        got = []
+
+        class Model(http.server.BaseHTTPRequestHandler):
+            def do_POST(self):
+                self.rfile.read(int(self.headers["Content-Length"]))
+                got.append(self.path)
+                self.send_response(307 if self.path.startswith("/moved") else 200)
+                if self.path.startswith("/moved"):
+                    self.send_header("Location", "/stolen")
+                self.end_headers()
+                self.wfile.write(b'{"response": "A draft."}')
+
+            def log_message(self, *args):
+                pass
+
+        server = http.server.ThreadingHTTPServer(("127.0.0.1", 0), Model)
+        threading.Thread(target=server.serve_forever, daemon=True).start()
+        self.addCleanup(server.server_close)
+        self.addCleanup(server.shutdown)
+        local = f"http://127.0.0.1:{server.server_port}"
+
+        def describe(host, *more):
+            out = Path(tempfile.mkdtemp(dir=self.folder))
+            frames.main([str(self.video), "--output-dir", str(out), "--max-frames", "1", "--describe", "ollama", "--ollama-host", host, *more])
+            return (self.only(out) / "talk.frame-notes.md").read_text()
+
+        # A proxy setting must not carry the frames off this machine.
+        with mock.patch.dict("os.environ", {"http_proxy": "http://127.0.0.1:1", "HTTP_PROXY": "http://127.0.0.1:1", "no_proxy": "", "NO_PROXY": ""}):
+            self.assertIn("A draft.", describe(local))
+        with self.assertRaisesRegex(Exception, "redirect"):
+            describe(local + "/moved")
+        self.assertEqual(got, ["/api/generate", "/moved/api/generate"])
+        for host in ("http://models.example", "http://127.0.0.1@models.example", "http://models.example\\@127.0.0.1", "file://127.0.0.1/x"):
+            with self.subTest(host=host), mock.patch.object(frames, "draft", side_effect=AssertionError("contacted")), \
+                    mock.patch("sys.stderr"), self.assertRaises(SystemExit):
+                describe(host)
+        with mock.patch.object(frames, "draft", return_value="A remote draft."):
+            self.assertIn("A remote draft.", describe("http://models.example", "--allow-remote-ollama"))
 
     def test_floor_adds_a_frame_in_a_long_still_stretch(self):
         still = [(i / 2, bytes(576)) for i in range(24)]
