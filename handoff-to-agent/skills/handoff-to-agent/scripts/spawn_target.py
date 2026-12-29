@@ -11,6 +11,7 @@ import argparse
 import hashlib
 import json
 import re
+import shlex
 import shutil
 import subprocess
 import sys
@@ -102,19 +103,30 @@ def sanitize_name(name: str) -> str:
     return cleaned[:32]
 
 
-def launch_prompt(handoff_file: str, sha256: str, cwd: Path) -> str:
-    """Check that this is the file that was written, then name it. Other users can see a program's
-    arguments, so the prompt has the path only and the private text stays in the file."""
+def read_verified(handoff_file: str, sha256: str) -> tuple[Path, bytes]:
+    """Read the file once, and return the text only if it is the file that was written."""
     path = Path(handoff_file).expanduser().absolute()
     if path.is_symlink() or not path.is_file():
         raise SystemExit(f"Handoff file not found, or it is a symlink: {path}")
-    if hashlib.sha256(path.read_bytes()).hexdigest() != sha256.lower():
+    data = path.read_bytes()
+    if hashlib.sha256(data).hexdigest() != sha256.lower():
         raise SystemExit(
             f"{path} is not the file with that hash. It changed after it was written, or the path is wrong. "
-            "Nothing was launched. Show the file to the user, then pass its current SHA-256."
+            "Stop, and tell the user. If the user agrees with the file as it is now, use its current SHA-256."
         )
+    return path, data
+
+
+def launch_prompt(path: Path, sha256: str, cwd: Path) -> str:
+    """The new agent starts later, so it reads the file through the same check. Other users can see a
+    program's arguments, so the private text stays in the file."""
+    command = shlex.join(
+        ["python3", str(Path(__file__).resolve()), "--read", "--handoff-file", str(path), "--sha256", sha256]
+    )
     return (
-        f"Read first: {path}\n"
+        "Run this first. It prints the handoff:\n"
+        f"{command}\n"
+        "If it stops with an error, do no work and tell the user. Do not open the file in another way.\n"
         'Then do what its "First move" section says.\n'
         f"Continue the work in {cwd}. Do not re-litigate decisions already listed."
     )
@@ -337,6 +349,11 @@ def main(argv: list[str] | None = None) -> int:
     )
     parser.add_argument("--target", help="cursor|claude|codex|agy|google")
     parser.add_argument("--cwd", default=None, help="Working directory for the agent")
+    parser.add_argument(
+        "--read",
+        action="store_true",
+        help="Print the handoff file, only if it still has the given SHA-256",
+    )
     parser.add_argument("--handoff-file", help="HANDOFF_FILE from write_handoff.py")
     parser.add_argument("--sha256", help="HANDOFF_SHA256 from write_handoff.py")
     parser.add_argument(
@@ -366,8 +383,14 @@ def main(argv: list[str] | None = None) -> int:
         print(json.dumps({"target": canonical, "cli": cli, "aliases": TARGETS}, indent=2))
         return 0
 
+    if args.read:
+        if not args.handoff_file or not args.sha256:
+            raise SystemExit("--read needs --handoff-file PATH and --sha256 HASH")
+        sys.stdout.buffer.write(read_verified(args.handoff_file, args.sha256)[1])
+        return 0
+
     if not args.target:
-        raise SystemExit("--target is required unless --detect / --resolve")
+        raise SystemExit("--target is required unless --detect / --resolve / --read")
 
     if not args.launch and not args.dry_run:
         raise SystemExit(
@@ -378,7 +401,8 @@ def main(argv: list[str] | None = None) -> int:
     cwd = Path(args.cwd).expanduser().resolve() if args.cwd else Path.cwd().resolve()
     if not args.handoff_file or not args.sha256:
         raise SystemExit("Provide --handoff-file PATH and --sha256 HASH, as write_handoff.py printed them")
-    prompt = launch_prompt(args.handoff_file, args.sha256, cwd)
+    path, _ = read_verified(args.handoff_file, args.sha256)
+    prompt = launch_prompt(path, args.sha256, cwd)
     # --launch wins over --dry-run if both are passed.
     result = launch(
         target_raw=args.target,

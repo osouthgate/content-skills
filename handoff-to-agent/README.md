@@ -79,7 +79,7 @@ Interactive only — never headless `-p` / `exec` modes.
 python3 skills/handoff-to-agent/scripts/write_handoff.py --git-snapshot
 
 # Write a handoff file from a JSON payload (or --payload - for stdin)
-python3 skills/handoff-to-agent/scripts/write_handoff.py --new-payload   # a private path to write it to
+python3 skills/handoff-to-agent/scripts/write_handoff.py --new-payload   # makes a private file for it
 python3 skills/handoff-to-agent/scripts/write_handoff.py \
   --target cursor --payload "$PAYLOAD_FILE"
 

@@ -105,24 +105,52 @@ class HandoffTest(unittest.TestCase):
         self.assertIn(f"Read first: {path}\n", out)
         self.assertEqual(path.read_text().count("Read first: " + str(path)), 1)
 
-    def test_the_payload_file_is_private_and_removed(self):
-        write = [sys.executable, str(SCRIPTS / "write_handoff.py")]
-        new = subprocess.run([*write, "--new-payload"], env=self.env, text=True, capture_output=True)
-        self.assertEqual(new.returncode, 0, new.stderr)
-        payload = Path(new.stdout.strip().removeprefix("PAYLOAD_FILE="))
-        self.assertEqual(self.mode(self.root), 0o700)
-        self.assertIn(self.root, payload.parents)
-        for text, code in (("{broken", 1), ('{"summary": "ok"}', 0)):
-            payload.write_text(text)
-            run = subprocess.run([*write, "--target", "codex", "--cwd", str(self.tmp), "--payload", str(payload)],
-                                 env=self.env, text=True, capture_output=True)
-            self.assertEqual(run.returncode, code, run.stderr)
-            self.assertFalse(payload.exists())
+    def new_payload(self):
+        run = subprocess.run([sys.executable, str(SCRIPTS / "write_handoff.py"), "--new-payload"],
+                             env=self.env, text=True, capture_output=True)
+        self.assertEqual(run.returncode, 0, run.stderr)
+        return Path(run.stdout.strip().removeprefix("PAYLOAD_FILE="))
+
+    def write(self, payload, *more, code="import runpy, sys; sys.argv = sys.argv[1:]; runpy.run_path(sys.argv[0], run_name='__main__')"):
+        return subprocess.run([sys.executable, "-c", code, str(SCRIPTS / "write_handoff.py"), "--target", "codex",
+                               "--cwd", str(self.tmp), "--payload", str(payload), *more],
+                              env=self.env, text=True, capture_output=True)
+
+    def test_a_draft_is_private_and_goes_only_when_the_handoff_is_saved(self):
+        payload = self.new_payload()
+        self.assertEqual(self.mode(payload), 0o600)
+        self.assertEqual(self.mode(payload.parent), 0o700)
+        good = '{"summary": "the only draft"}'
+        failed_write = "import os, runpy, sys\ndef fail(*a): raise OSError('disk full')\nos.fsync = fail\n" \
+                       "sys.argv = sys.argv[1:]\nrunpy.run_path(sys.argv[0], run_name='__main__')"
+        for name, text, more in (("target", good, {"more": ["--target", "nobody"]}),
+                                 ("template", good, {"more": ["--template", str(self.tmp / "none.md")]}),
+                                 ("json", "{broken", {}), ("shape", "[1]", {}), ("write", good, {"code": failed_write})):
+            with self.subTest(name):
+                payload.write_text(text)
+                run = self.write(payload, *more.pop("more", []), **more)
+                self.assertNotEqual(run.returncode, 0)
+                self.assertEqual(payload.read_text(), text)
+                self.assertIn(str(payload), run.stderr)
+                self.assertEqual(list(self.root.glob("*/*.md")), [])
+        payload.write_text(good)
+        run = self.write(payload)
+        self.assertEqual(run.returncode, 0, run.stderr)
+        self.assertFalse(payload.exists())
+        self.assertIn("the only draft", next(self.root.glob("*/*.md")).read_text())
+
+    def test_only_the_draft_that_was_read_is_removed(self):
+        payload = self.new_payload()
+        payload.write_text('{"summary": "read"}')
+        swap = "import os, runpy, sys\nreal = os.fsync\ndef swap(fd):\n    real(fd)\n    p = sys.argv[sys.argv.index('--payload') + 1]\n" \
+               "    open(p + '.new', 'w').write('newer draft'); os.replace(p + '.new', p)\nos.fsync = swap\n" \
+               "sys.argv = sys.argv[1:]\nrunpy.run_path(sys.argv[0], run_name='__main__')"
+        self.assertEqual(self.write(payload, code=swap).returncode, 0)
+        self.assertEqual(payload.read_text(), "newer draft")
         mine = self.tmp / "mine.json"
         mine.write_text('{"summary": "ok"}')
-        subprocess.run([*write, "--target", "codex", "--cwd", str(self.tmp), "--payload", str(mine)],
-                       env=self.env, check=True, capture_output=True)
-        self.assertTrue(mine.exists(), "a payload file that the script did not name is not its to delete")
+        self.assertEqual(self.write(mine).returncode, 0)
+        self.assertTrue(mine.exists(), "a payload file that the script did not make is not its to delete")
 
     def test_launch_sends_the_path_only_and_refuses_a_changed_file(self):
         bin_dir = self.tmp / "bin"
@@ -140,10 +168,17 @@ class HandoffTest(unittest.TestCase):
                   "--cwd", str(self.tmp), "--handoff-file", str(path), "--sha256", digest]
         run = subprocess.run(launch, env=env, text=True, capture_output=True)
         self.assertEqual(run.returncode, 0, run.stdout + run.stderr)
-        self.assertIn(f"Read first: {path}", log.read_text())
-        self.assertNotIn("secret-step", log.read_text())
+        sent = log.read_text()
+        self.assertIn(str(path), sent)
+        self.assertNotIn("secret-step", sent)
+        # The new agent reads the handoff with the command in its prompt, which can be much later than the launch.
+        read = re.search(r"^python3 .*$", sent, re.M)[0]
+        self.assertEqual(subprocess.run(read, shell=True, env=env, text=True, capture_output=True).stdout, path.read_text())
+        path.write_text("changed after the launch")
+        late = subprocess.run(read, shell=True, env=env, text=True, capture_output=True)
+        self.assertNotEqual(late.returncode, 0)
+        self.assertNotIn("changed after the launch", late.stdout + late.stderr)
         log.unlink()
-        path.write_text("changed")
         run = subprocess.run(launch, env=env, text=True, capture_output=True)
         self.assertNotEqual(run.returncode, 0)
         self.assertFalse(log.exists(), "nothing is launched for a file that changed")

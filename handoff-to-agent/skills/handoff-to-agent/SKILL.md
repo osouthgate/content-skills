@@ -83,15 +83,16 @@ leave it out.
 
 ## Step 2 — Write the handoff file
 
-Get a private path for the JSON payload. Do not use a path in `/tmp`: other users
+Make a private file for the JSON payload. Do not use a path in `/tmp`: other users
 can read it, and two handoffs can use the same name.
 
 ```bash
 python3 "$WRITE_PY" --new-payload     # prints PAYLOAD_FILE=<path>
 ```
 
-Write the payload to that path with your file tool, not with a shell command,
-because other users can see a command's text. Then:
+The file is empty. Write the payload to it with your file tool (read it first if the
+tool needs that), not with a shell command, because other users can see a command's
+text. Then:
 
 ```bash
 python3 "$WRITE_PY" \
@@ -102,7 +103,9 @@ python3 "$WRITE_PY" \
   --payload "<PAYLOAD_FILE>"
 ```
 
-The script removes the payload file after it reads it, also when the JSON is wrong.
+The script removes the payload file only after the handoff is saved. If it fails, it
+says so and the payload stays: fix the problem and run the command again. If you stop
+without a handoff, delete that payload file.
 
 Payload shape:
 
@@ -186,8 +189,9 @@ python3 "$SPAWN_PY" --launch --target "<target>" --cwd "$(pwd)" \
   --handoff-file "<HANDOFF_FILE>" --sha256 "<HANDOFF_SHA256>"
 ```
 
-The script stops if the file is not the one that was written. The launch prompt
-names the file and does not repeat its text.
+The script stops if the file is not the one that was written. The launch prompt does
+not repeat the private text. It gives the new agent a command that prints the handoff
+only if the file still has the same hash, so a change during the start is refused too.
 
 Behavior (owned by the script):
 
