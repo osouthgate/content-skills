@@ -1,15 +1,18 @@
 #!/usr/bin/env python3
 """Write a cross-harness handoff document, or print a git snapshot.
 
-Stdlib only. Prints HANDOFF_FILE=<path> on success when writing.
+Stdlib only. Prints HANDOFF_FILE=<path> and HANDOFF_SHA256=<hash> on success when writing.
+Handoffs are private (folders 0700, files 0600), and each run writes a new file.
 """
 
 from __future__ import annotations
 
 import argparse
+import hashlib
 import json
 import os
 import re
+import secrets
 import subprocess
 import sys
 from datetime import datetime, timezone
@@ -95,10 +98,44 @@ def git_snapshot(cwd: Path) -> dict:
     }
 
 
-def handoff_dir(slug: str) -> Path:
-    base = Path.home() / ".local" / "share" / "handoffs" / slug
-    base.mkdir(parents=True, exist_ok=True)
-    return base
+def private_dir(path: Path) -> Path:
+    """Make a folder that only this user can open, or close one that exists. Never follow a symlink."""
+    if path.is_symlink():
+        raise SystemExit(f"{path} is a symlink. Handoffs are private, so it is not followed. Move it away, then try again.")
+    path.mkdir(mode=0o700, exist_ok=True)
+    info = path.lstat()
+    if hasattr(os, "geteuid") and info.st_uid != os.geteuid():
+        raise SystemExit(f"{path} belongs to another user. Nothing was written.")
+    if info.st_mode & 0o077:
+        path.chmod(0o700)
+    return path
+
+
+def handoffs_root() -> Path:
+    share = Path.home() / ".local" / "share"
+    share.mkdir(parents=True, exist_ok=True)
+    return private_dir(share / "handoffs")
+
+
+def handoff_dir(cwd: Path, slug: str) -> Path:
+    # Two repositories can have the same folder name, so the name also has a hash of the full path.
+    identity = hashlib.sha256(str(git_root(cwd) or cwd).encode()).hexdigest()[:8]
+    return private_dir(handoffs_root() / f"{slug}-{identity}")
+
+
+def write_new(path: Path, body: str) -> str:
+    """Write a file that does not exist yet, readable by this user only. Return its SHA-256."""
+    data = body.encode("utf-8")
+    fd = os.open(path, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
+    try:
+        with os.fdopen(fd, "wb") as out:
+            out.write(data)
+            out.flush()
+            os.fsync(out.fileno())  # the draft is removed after this, so the file must be on the disk
+    except BaseException:
+        path.unlink()
+        raise
+    return hashlib.sha256(data).hexdigest()
 
 
 def resolve_target(raw: str) -> tuple[str, str]:
@@ -111,15 +148,53 @@ def resolve_target(raw: str) -> tuple[str, str]:
     return canonical, TARGETS[key]
 
 
-def load_payload(path: str | None, inline: str | None) -> dict:
-    if path and inline:
-        raise SystemExit("Pass only one of --payload / --payload-json")
-    if path:
-        text = Path(path).expanduser().read_text(encoding="utf-8")
-        return json.loads(text)
-    if inline:
-        return json.loads(inline)
-    raise SystemExit("Provide --payload PATH or --payload-json JSON")
+def payload_dir() -> Path:
+    return private_dir(handoffs_root() / ".payloads")
+
+
+def new_payload() -> Path:
+    path = payload_dir() / f"{secrets.token_hex(8)}.json"
+    os.close(os.open(path, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600))
+    return path
+
+
+def file_identity(info: os.stat_result) -> tuple[int, ...]:
+    return info.st_dev, info.st_ino, info.st_size, info.st_mtime_ns
+
+
+def load_payload(source: str | None) -> tuple[dict, Path | None, tuple[int, ...] | None]:
+    """Return the payload, and the draft to remove later (None if --new-payload did not make it)."""
+    if not source:
+        raise SystemExit("Provide --payload PATH (get a private file with --new-payload), or --payload - for stdin")
+    draft = identity = None
+    if source == "-":
+        text = sys.stdin.read()
+    else:
+        path = Path(source).expanduser()
+        with path.open(encoding="utf-8") as file:
+            text = file.read()
+            info = os.fstat(file.fileno())
+        if path.parent.resolve() == (handoffs_root() / ".payloads").resolve():
+            draft, identity = path, file_identity(info)
+    try:
+        payload = json.loads(text)
+    except json.JSONDecodeError as error:
+        raise SystemExit(f"The payload is not correct JSON: {error}")
+    if not isinstance(payload, dict):
+        raise SystemExit("The payload must be a JSON object")
+    return payload, draft, identity
+
+
+def remove_draft(draft: Path, identity: tuple[int, ...]) -> None:
+    """Remove the draft that was read. A file that changed or took its place since then stays."""
+    try:
+        if file_identity(draft.lstat()) == identity:
+            draft.unlink()
+            return
+        reason = "it changed after it was read"
+    except OSError as error:
+        reason = str(error)
+    print(f"The payload draft {draft} was not removed: {reason}.", file=sys.stderr)
 
 
 def as_block(value) -> str:
@@ -156,10 +231,9 @@ def build_paste_prompt(
 
 
 def fill_template(template: str, values: dict[str, str]) -> str:
-    out = template
-    for key in PLACEHOLDER_KEYS:
-        out = out.replace("{{" + key + "}}", values.get(key, ""))
-    return out
+    # One pass, so that a placeholder inside the payload stays as text.
+    keys = "|".join(PLACEHOLDER_KEYS)
+    return re.sub(r"\{\{(" + keys + r")\}\}", lambda m: values.get(m[1], ""), template)
 
 
 def write_handoff(
@@ -170,13 +244,13 @@ def write_handoff(
     title: str | None,
     source_harness: str,
     template_path: Path,
-) -> Path:
+) -> tuple[Path, str, str]:
+    """Return the file, its SHA-256 and the paste-ready prompt."""
     canonical, cli = resolve_target(target)
     snap = git_snapshot(cwd)
     now = datetime.now(timezone.utc).astimezone()
     stamp = now.strftime("%Y%m%d-%H%M%S")
-    out_dir = handoff_dir(snap["repo"])
-    out_path = out_dir / f"{stamp}-{canonical}.md"
+    out_path = handoff_dir(cwd, snap["repo"]) / f"{stamp}-{canonical}-{secrets.token_hex(4)}.md"
 
     summary = as_block(payload.get("summary"))
     decisions = as_block(payload.get("decisions"))
@@ -210,8 +284,7 @@ def write_handoff(
 
     template = template_path.read_text(encoding="utf-8")
     body = fill_template(template, values)
-    out_path.write_text(body, encoding="utf-8")
-    return out_path
+    return out_path, write_new(out_path, body), paste
 
 
 def default_template() -> Path:
@@ -233,8 +306,12 @@ def main(argv: list[str] | None = None) -> int:
         default=os.environ.get("HANDOFF_SOURCE_HARNESS", "unknown"),
         help="Name of the sending harness (cursor/claude/codex/agy)",
     )
-    parser.add_argument("--payload", default=None, help="Path to JSON payload")
-    parser.add_argument("--payload-json", default=None, help="Inline JSON payload")
+    parser.add_argument(
+        "--new-payload",
+        action="store_true",
+        help="Make an empty private file for the JSON payload and print its path; it is removed when the handoff is saved",
+    )
+    parser.add_argument("--payload", default=None, help="Path to JSON payload, or - for stdin")
     parser.add_argument(
         "--template",
         default=None,
@@ -248,30 +325,37 @@ def main(argv: list[str] | None = None) -> int:
         print(json.dumps(git_snapshot(cwd), indent=2))
         return 0
 
+    if args.new_payload:
+        print(f"PAYLOAD_FILE={new_payload()}")
+        return 0
+
     if not args.target:
-        raise SystemExit("--target is required unless --git-snapshot")
+        raise SystemExit("--target is required unless --git-snapshot / --new-payload")
 
-    payload = load_payload(args.payload, args.payload_json)
-    template_path = Path(args.template).expanduser() if args.template else default_template()
-    if not template_path.is_file():
-        raise SystemExit(f"Template not found: {template_path}")
-
-    path = write_handoff(
-        target=args.target,
-        payload=payload,
-        cwd=cwd,
-        title=args.title,
-        source_harness=args.source_harness,
-        template_path=template_path,
-    )
+    try:
+        payload, draft, identity = load_payload(args.payload)
+        template_path = Path(args.template).expanduser() if args.template else default_template()
+        if not template_path.is_file():
+            raise SystemExit(f"Template not found: {template_path}")
+        path, digest, paste = write_handoff(
+            target=args.target,
+            payload=payload,
+            cwd=cwd,
+            title=args.title,
+            source_harness=args.source_harness,
+            template_path=template_path,
+        )
+    except BaseException:
+        if args.payload and args.payload != "-":
+            print(f"No handoff was saved. Your payload is still in {args.payload}. Fix the problem and run this again.", file=sys.stderr)
+        raise
+    if draft:
+        remove_draft(draft, identity)
     print(f"HANDOFF_FILE={path}")
-    # Also emit paste prompt for the skill to surface without re-reading.
-    text = path.read_text(encoding="utf-8")
-    m = re.search(r"## Paste-ready prompt\n\n```\n(.*?)```", text, re.S)
-    if m:
-        print("PASTE_PROMPT_BEGIN")
-        print(m.group(1).rstrip())
-        print("PASTE_PROMPT_END")
+    print(f"HANDOFF_SHA256={digest}")
+    print("PASTE_PROMPT_BEGIN")
+    print(paste)
+    print("PASTE_PROMPT_END")
     return 0
 
 

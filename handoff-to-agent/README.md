@@ -58,8 +58,11 @@ ln -s /path/to/content-skills/handoff-to-agent/skills/handoff-to-agent \
 ## What it writes
 
 ```text
-~/.local/share/handoffs/<repo-slug>/YYYYMMDD-HHMMSS-<target>.md
+~/.local/share/handoffs/<repo-name>-<path-hash>/YYYYMMDD-HHMMSS-<target>-<random>.md
 ```
+
+Only you can open these files (folders `0700`, files `0600`). Each handoff is a new
+file. Handoffs from version 0.1 stay in `<repo-name>/`.
 
 ## Herdr spawn (after you confirm)
 
@@ -75,9 +78,10 @@ Interactive only — never headless `-p` / `exec` modes.
 # Git snapshot only (JSON on stdout)
 python3 skills/handoff-to-agent/scripts/write_handoff.py --git-snapshot
 
-# Write a handoff file from a JSON payload
+# Write a handoff file from a JSON payload (or --payload - for stdin)
+python3 skills/handoff-to-agent/scripts/write_handoff.py --new-payload   # makes a private file for it
 python3 skills/handoff-to-agent/scripts/write_handoff.py \
-  --target cursor --payload /tmp/handoff-payload.json
+  --target cursor --payload "$PAYLOAD_FILE"
 
 # Detect Herdr / resolve target (no launch)
 python3 skills/handoff-to-agent/scripts/spawn_target.py --detect
@@ -85,5 +89,6 @@ python3 skills/handoff-to-agent/scripts/spawn_target.py --resolve cursor
 
 # Launch (skill asks the human first)
 python3 skills/handoff-to-agent/scripts/spawn_target.py \
-  --target cursor --cwd /path/to/repo --prompt-file /tmp/prompt.txt
+  --launch --target cursor --cwd /path/to/repo \
+  --handoff-file "$HANDOFF_FILE" --sha256 "$HANDOFF_SHA256"
 ```
