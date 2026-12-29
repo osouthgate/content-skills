@@ -7,13 +7,17 @@ argument-hint: "[folder, file or test suite]"
 
 # Test diet
 
-One job: keep the protection and remove the extra weight. A test earns its place if it
-fails when behaviour breaks, keeps passing when only the internals change, and
-catches a break that no other kept test catches.
+One job: keep the protection and remove the extra weight. A useful test fails
+when behaviour breaks and keeps passing when only the internals change. Prefer
+the interface a user reaches, but keep fast, precise inner tests when they cover
+more cases, better invariants or faults that the caller's tests cannot prove.
+Shared coverage alone is not a reason to delete a test.
 
-Test the code that the user reaches. The user is whoever calls from outside: a
-person at the screen, a command line, an HTTP client, or a program that imports
-the library. Code that only other code calls is protected through its caller.
+The user is whoever calls from outside: a person at the screen, a command line,
+an HTTP client, or a program that imports the library. An inner unit is not
+necessarily redundant just because it has a production caller. Check public
+exports, runtime registration and external consumers before classifying it as
+private.
 
 Resolve the folder that holds this SKILL.md, following its install symlink. On
 Claude Code it is `${CLAUDE_SKILL_DIR}`. On other hosts use the resolved skill
@@ -39,35 +43,33 @@ folder. Below, `SKILL` means that folder.
    and long tests. Each row is a place to look, not a verdict. If the project
    asserts through its own helper, pass it with `--assert-pattern`.
 3. **Judge each candidate with two edits and one question.** The candidates are
-   the audit rows and every test of inner code. The audit cannot find the second
-   kind: for each unit that a test calls directly, search for its callers in the
-   production code. Run edit 1 for every test you plan to delete. Reasoning
-   about it is not enough. Edit 2 can be reasoned when the answer is clear.
-   - **Break the behaviour.** Flip a condition, skip an effect, do it twice,
-     return a wrong value. If the test still passes, it proves nothing.
-   - **Change the internals and keep every observable result.** Rename a
-     private helper, reorder internal calls, change intermediate data. If the
-     test fails, it is pinned to the implementation.
+   audit rows and possible duplicate inner tests. Find the real callers.
+   [references/judging.md](references/judging.md) gives the safe mutation steps.
+   - **Break the behaviour.** Use a concrete input, precondition, expected result
+     or invariant, and a mutation specific to that case. A surviving test is
+     a signal to investigate the mutation or test, not proof of redundancy.
+   - **Change only the internals.** Keep every observable result. If the test
+     fails, investigate whether it is pinned to implementation.
+   - **Does a kept caller test prove the same cases?** For each asserted case
+     (including boundaries, errors, absence, order and side effects), show that
+     the caller reaches the same relevant input/state, asserts an equivalent
+     observable result and kills a discriminating production mutation for the
+     same reason. Compare exact expected and actual values/effects; a broad
+     mutation or similar failure message is insufficient. Repeat the kept test
+     alone with and without each break. See the reference for the evidence
+     record.
 
-   A test that fails on the first edit and survives the second is a good test.
-   It can still be a second copy. If it tests inner code, ask: **does a caller's
-   test fail for the same break?** Break the inner code once for each behaviour
-   that the inner test asserts, and run the callers' tests each time.
-   - **A caller's test fails for every break:** delete the inner test.
-   - **No caller's test fails for some breaks:** if a user can reach those cases
-     with a normal input, add them to a caller's test, see it fail for the
-     break, and then delete the inner test.
-   - **The inner code has many cases that are hard to reach through the
-     caller,** such as a parser or a write that fails half way: keep the inner
-     test. Write down the cases. "It is faster" or "it is easier to debug" is
-     not enough.
-   - **No production code calls it:** the user cannot reach it. It is a
-     candidate for `subtract`, not for a test.
-
-   Prefer to rewrite a weak test. Delete it only when the run shows it cannot
-   fail and step 7 shows that another test covers the behaviour. How to run the
-   first edit safely, and how to revert it: see
-   [references/judging.md](references/judging.md).
+   Prefer keeping or rewriting a test when coverage is uncertain. Delete only
+   when the evidence proves each obligation is covered by tests that survive
+   the entire cut, or a requirement is demonstrably retired with authorization.
+   A good inner test may be the most efficient proof of exhaustive tables,
+   pure-function invariants, boundary values, fault injection or combinations
+   that a caller handles less precisely. Keep these when migrating them to the
+   caller would lose precision, coverage or disproportionate time/cost.
+   If caller coverage is missing, add and prove the missing cases only if that
+   is a better test design. Otherwise keep the existing inner test.
+   No static caller found is not proof of dead code; check public use and runtime
+   registration before proposing `subtract` separately.
 4. **Merge copies.**
    - Tests with the same shape (the scanner groups them): turn them into one
      table-driven or parametrised test. Each row of the table keeps its own
@@ -76,9 +78,11 @@ folder. Below, `SKILL` means that folder.
      `newItem`): keep one copy in the lowest folder that all users share.
      Point every test at it and delete the others.
 5. **Fix or remove weak tests.**
-   - No assertion: add the assertion the title promises, or delete the test.
-   - Skipped for ever: fix it or delete it. Keep a skip only if it names a
-     dated reason, such as an open card, or if it depends on a missing setting.
+   - No assertion: add the assertion the title promises, or delete only under
+     the same evidence rule as step 3.
+   - Skipped for ever: investigate and fix; delete only with the same evidence
+     or authorized retirement. Keep a skip only if it names a dated reason,
+     such as an open card, or depends on a missing setting. Report it as unrun.
    - Sleeps: wait for a condition, or use a fake clock. A fixed sleep makes a
      test flaky.
    - Over-mocked tests: use the real code with a fake at the outer edge
@@ -89,25 +93,32 @@ folder. Below, `SKILL` means that folder.
 6. **Keep what protects a promise.** If a requirement, issue or capability row
    cites a test, do not delete that test unless another test takes over the
    citation in the same change. When the project uses Promise, a cited test
-   that has a recorded kill witness already passed the first edit. Do not
-   repeat it.
-7. **Account for every deletion.** For each deleted or merged test, write one
-   line: which kept test covers the same behaviour, or why the behaviour does
-   not need a test. The covering test must be one that you keep. For a test of
-   inner code, name the break and the caller's test that failed for it. The
-   number of tests may fall. The set of protected behaviours must not.
-8. **Run the whole suite again.** Compare the time, the failures and the number
-   of tests that ran. The number must equal the baseline, minus the tests in your
-   step 7 account, plus the tests that you added. If zero tests ran, the green is
-   a vacuous pass: it checked nothing. Then break one real behaviour that a
-   deleted test used to guard, and check that a kept test fails. Make and revert
-   that break with the safe steps in
-   [references/judging.md](references/judging.md), and start from a clean tree.
+   that has a recorded kill witness already passed the first edit for that
+   exact case/version. Reuse that evidence if still applicable; it never proves
+   a different kept test covers the case.
+7. **Account for every deletion.** For each deleted or merged test record the
+   case-specific input/state, expected result or invariant, discriminating
+   mutation, original and final kept test identities, isolated failure and
+   clean pass evidence, or authorized retirement of that requirement. Include
+   each row of a parameter table and transfer requirement citations. A deleted
+   test cannot cover another deleted test: resolve all intermediate links to
+   final kept tests and retain unresolved cases. See the reference for a worked
+   example.
+8. **Run the whole suite again.** Compare time, failures, executed tests and
+   skips. Reconcile the baseline with every deletion, addition and rename in
+   step 7; zero executed tests is a vacuous pass. After the entire cut, replay
+   every recorded discriminating mutation against its final covering test(s).
+   Each must fail for the intended result and pass after reverting. A chain
+   of earlier witnesses is not enough; if a covering test was deleted or
+   changed, reprove coverage against what remains or restore the candidate.
+   Use the safe isolated steps in [references/judging.md](references/judging.md).
+   Never leave the mutation in the work tree.
 
 ## Rules for the tests you keep
 
-- Test through the interface that the user reaches, with a concrete input. A new
-  test of inner code needs a case that is hard to reach through its caller.
+- Prefer the interface the user reaches, with a concrete input. Keep a precise
+  inner test when it protects a case or invariant more fully, more reliably or
+  with substantially less repeated setup than the caller's tests.
 - Take the expected value from the requirement. Never compute it with the code
   under test, and never assert on data the test built itself.
 - Assert the error type that callers branch on, not its message.
@@ -134,8 +145,9 @@ project runs the guard in CI, keep it on.
 - **Before and after:** tests, test lines, test-to-source ratio, suite time.
 - **Deleted or merged:** one line each, with the test that still covers it.
 - **Rewritten:** tests that were pinned to internals or had weak assertions.
-- **Kept on purpose:** what the audit flagged and you left, and why. For a test
-  of inner code, the cases that are hard to reach through the caller.
-- **Proof:** the real behaviour you broke after the cut, and the kept test that
-  failed.
+- **Kept on purpose:** why a flagged test remains, including precision, case
+  coverage, reliability and setup cost.
+- **Proof:** the post-cut mutation evidence for every covered deletion, including
+  final kept test identities, case and assertion; record authorized retirement
+  separately.
 - **Not touched:** what you could not judge, and what you need to know.

@@ -7,11 +7,12 @@ The skill audits a suite, judges each weak test with two edits (break the
 behaviour, change the internals), then deletes, merges or rewrites. It asks you
 to account for every deleted test.
 
-It also removes double cover. If one function only serves another, the test
-belongs on the outer one, which the user reaches. The skill deletes the inner
-test when a caller's test fails for the same break. It keeps an inner test when
-the inner code has many cases that are hard to reach through the caller, such as
-a parser.
+It can remove double coverage, but one mutation that kills two tests is not
+proof that they cover the same case. The skill requires equivalent inputs,
+state, observable assertions and discriminating mutations for every obligation,
+replayed against the final kept tests. Keep fast inner tests when they cover
+more cases or invariants, are more precise, or would cost disproportionately
+more to reproduce through the caller.
 
 ```text
 /test-diet src/server
@@ -60,6 +61,8 @@ does not find tests of inner code that a caller's test already covers. The skill
 looks for those by hand.
 
 Tests for the audit: `python3 -m unittest discover -s test-diet/skills/test-diet/tests`.
+Offline redundancy decision fixture: `python3 test-diet/evals/redundancy/trial.py`.
+It demonstrates case-specific and transitive coverage; it is not a live skill eval.
 
 ## Install
 

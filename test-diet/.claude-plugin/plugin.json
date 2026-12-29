@@ -1,6 +1,6 @@
 {
   "name": "test-diet",
-  "description": "Trim a test suite without losing protection: find tests that cannot fail, tests pinned to internals, inner tests that a caller's test already covers, copy-pasted tests and repeated set-up helpers, then delete, merge or rewrite them.",
+  "description": "Trim a test suite without losing protection: find tests that cannot fail, tests pinned to internals, inner tests with proven equivalent caller coverage, copy-pasted tests and repeated set-up helpers, then delete, merge or rewrite them.",
   "version": "0.2.0",
   "author": {
     "name": "Oliver Southgate",
