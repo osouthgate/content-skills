@@ -1,0 +1,4 @@
+interface:
+  display_name: "thread-boi"
+  short_description: "A separate checker that tests what other threads claim before they merge"
+  default_prompt: "Use $thread-boi to check this pull request: did the quality checks run, and are their claims true?"
