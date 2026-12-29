@@ -365,6 +365,88 @@ test("import: a jobs file of an earlier attempt does not fill a later one", (t) 
   assert.equal(lines().find((r) => r.key === "7:2")?.unread, true);
 });
 
+test("import: a rerun takes jobs-<id>.json only when every job in it names that attempt", (t) => {
+  const { root, ledger, lines } = setup(t);
+  const { runs, save, list } = saved(root);
+  const [first, second] = [daysAgo(12), daysAgo(3)];
+  const skipped = { ...job("deploy", first, 0, "skipped"), started_at: null, completed_at: null };
+  const stale = [job("test", first, 600), skipped];
+  save("jobs-7-1.json", { jobs: stale });
+  list([...runs, run("o/a", 7, 1, first), run("o/a", 7, 2, first, second)]);
+  const says = (attempt: number, jobs: object[]) => jobs.map((j) => ({ ...j, run_attempt: attempt }));
+  const rerun = [job("test", first, 600), job("deploy", second, 60)];
+  const refused = { "no attempt number": stale, "attempt 1": says(1, stale), "one job of attempt 1": [...says(2, rerun), ...says(1, [skipped])], "no jobs": [] };
+  for (const [what, jobs] of Object.entries(refused)) {
+    save("jobs-7.json", { jobs });
+    const imported = ledger("import", "saved");
+    assert.equal(imported.status, 3, what);
+    assert.match(imported.stderr, /INCOMPLETE.*7:2.*jobs-<runId>-<attempt>\.json/, what);
+    assert.equal(lines().find((r) => r.key === "7:2")?.unread, true, what);
+    assert.equal(ledger(...SAVED_WINDOWS).status, 2, what);
+  }
+  const own = (key: string) => lines().filter((r) => r.key === key).map((r) => [r.jobSeconds, r.jobs.length, r.carriedJobs, r.unread]);
+  save("jobs-7.json", { jobs: says(2, rerun) });
+  assert.equal(ledger("import", "saved").status, 0, "each job names attempt 2");
+  assert.deepEqual(own("7:2"), [[60, 1, 1, undefined]]);
+  rmSync(join(root, "docs"), { recursive: true });
+  save("jobs-7.json", { jobs: stale });
+  assert.equal(ledger("import", "saved").status, 3);
+  save("jobs-7-2.json", { jobs: rerun });
+  assert.equal(ledger("import", "saved").status, 0, "the file of attempt 2 fills the gap");
+  assert.deepEqual([own("7:1"), own("7:2"), lines().length], [[[600, 2, undefined, undefined]], [[60, 1, 1, undefined]], 14]);
+});
+
+test("import: a file whose jobs name another attempt is refused, also under the name of this one", (t) => {
+  const { root, ledger, lines } = setup(t);
+  const { runs, save } = saved(root);
+  save("jobs-111.json", { jobs: [{ ...job("test", runs[11]!.created_at, 311), run_attempt: 2 }] });
+  save("jobs-110-1.json", { jobs: [{ ...job("test", runs[10]!.created_at, 310), run_attempt: 2 }] });
+  assert.equal(ledger("import", "saved").status, 3);
+  assert.deepEqual(lines().filter((r) => r.unread).map((r) => r.key), ["110:1", "111:1"]);
+});
+
+const trend = (report: string) => /^\| CI \| test \|(?: [^|]* \|){4} ([^|]*) \|/m.exec(report.split("## Jobs by total")[1]!)?.[1];
+const shifts = (report: string) => report.split("## Where a job changed speed")[1]!;
+
+test("report gives no trend and no change of speed across a gap in the earlier window", (t) => {
+  const { root, ledger } = setup(t);
+  const { dir, runs, save, list } = saved(root);
+  const report = () => ledger("report", "--days", "8").stdout;
+  const fresh = () => { rmSync(join(root, "docs"), { recursive: true, force: true }); return ledger("import", "saved").status; };
+  assert.equal(fresh(), 0);
+  assert.equal(trend(report()), "-49%");
+  assert.match(shifts(report()), /\| CI \| test \|.*-49% \|/);
+  assert.doesNotMatch(report(), /\bgap\b/);
+
+  rmSync(join(dir, "jobs-105.json")); // the last slow run, 9 days ago
+  assert.equal(fresh(), 3);
+  assert.doesNotMatch(report(), /lower bound/, "the current window is complete");
+  assert.equal(trend(report()), "gap");
+  assert.match(report(), /trend says "gap" for `CI`/);
+  assert.doesNotMatch(shifts(report()), /\| CI \|/);
+  assert.match(shifts(report()), /`CI`.*gap/);
+  assert.doesNotMatch(shifts(report()), /No job moved by 25% and 60 s between two five-run windows\./);
+
+  save("jobs-105.json", { jobs: [job("test", runs[5]!.created_at, 605)] });
+  rmSync(join(dir, "jobs-100.json")); // the oldest run: the five runs on each side of the shift are complete
+  assert.equal(fresh(), 3);
+  assert.equal(trend(report()), "gap");
+  assert.match(shifts(report()), /\| CI \| test \|.*-49% \|/);
+  assert.match(shifts(report()), /`CI`.*gap/, "a larger shift can be hidden near the gap");
+
+  save("jobs-100.json", { jobs: [job("test", runs[0]!.created_at, 600)] });
+  save("jobs-7-2.json", { jobs: [job("test", daysAgo(10), 600)] });
+  list([...runs, run("o/a", 7, 2, daysAgo(12), daysAgo(10))]);
+  assert.equal(fresh(), 3, "attempt 1 of run 7 has no line");
+  assert.equal(trend(report()), "gap");
+  assert.doesNotMatch(shifts(report()), /\| CI \|/);
+
+  list([...runs, { ...run("o/a", 8, 1, daysAgo(9)), name: "Docs" }]);
+  assert.equal(fresh(), 3);
+  assert.equal(trend(report()), "-49%", "a gap in another workflow does not matter");
+  assert.match(shifts(report()), /\| CI \| test \|.*-49% \|/);
+});
+
 test("import: an incomplete import never replaces a complete line", (t) => {
   const { root, ledger, lines } = setup(t);
   const { dir, runs, save, list } = saved(root);

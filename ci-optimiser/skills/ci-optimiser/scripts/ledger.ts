@@ -351,6 +351,7 @@ async function pull(): Promise<void> {
 /**
  * Import saved responses: `runs.json` (a runs list) and `jobs-<runId>.json` (a jobs list) per run.
  * For an earlier attempt, save it in the list too, with its jobs in `jobs-<runId>-<attempt>.json`.
+ * `jobs-<runId>.json` counts for a rerun only when each job in it names that attempt (`run_attempt`).
  * An attempt with no jobs file is kept as a gap. One that only a later attempt proves is named.
  */
 function importDir(dir: string): void {
@@ -360,10 +361,15 @@ function importDir(dir: string): void {
   const read = runs.map((listed) => {
     const r = repo ? { ...listed, html_url: runUrl(repo, listed) } : listed;
     const latest = !runs.some((other) => other.id === r.id && other.run_attempt > r.run_attempt);
-    const p = [`jobs-${r.id}-${r.run_attempt}.json`, ...(latest ? [`jobs-${r.id}.json`] : [])].map((f) => join(dir, f)).find((f) => existsSync(f));
+    const own = join(dir, `jobs-${r.id}-${r.run_attempt}.json`);
+    const p = [own, join(dir, `jobs-${r.id}.json`)].find((f) => existsSync(f));
     if (!p) return unreadRun(r, r.run_attempt, true);
     const body = JSON.parse(readFileSync(p, "utf-8")) as unknown;
     const jobs = parseJobs(body);
+    // The file must belong to this attempt: by its name, or else because each job in it says so.
+    const named = p === own || (latest && r.run_attempt === 1);
+    const belongs = jobs.every((j) => j.run_attempt === r.run_attempt || (named && j.run_attempt === null)) && (named || jobs.length > 0);
+    if (!belongs) return unreadRun(r, r.run_attempt, true);
     const line = normaliseRun(r, jobs, jobsTotal(body));
     // Every job started before this attempt did: the file is of an earlier attempt.
     return jobs.length > 0 && line.carriedJobs === jobs.length ? unreadRun(r, r.run_attempt, true) : line;
@@ -378,7 +384,7 @@ function importDir(dir: string): void {
   const partial = read.filter((r) => r.jobsTotal !== undefined).map((r) => r.key);
   const gone = [...read.filter((r) => r.unread), ...lost].map((r) => r.key);
   if (partial.length) console.error(`ci-ledger import: INCOMPLETE. The jobs files hold only part of the jobs of ${partial.join(", ")} (run:attempt).`);
-  if (gone.length) console.error(`ci-ledger import: INCOMPLETE. No jobs file of its own, or no entry in runs.json: ${gone.join(", ")} (run:attempt). Each is a gap unless the ledger already holds its jobs. Save the files and import again.`);
+  if (gone.length) console.error(`ci-ledger import: INCOMPLETE. No jobs file of its own, or no entry in runs.json: ${gone.join(", ")} (run:attempt). Each is a gap unless the ledger already holds its jobs. Save the jobs of a rerun as jobs-<runId>-<attempt>.json and import again.`);
   if (partial.length || gone.length) process.exitCode = 3;
 }
 
