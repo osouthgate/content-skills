@@ -140,8 +140,8 @@ test("ledger CLI: import, report and flag checks, offline", () => {
   writeFileSync(join(saved, "jobs-11.json"), JSON.stringify({ jobs: [rawJob("test", created, 90)] }));
   const node = (...a: string[]) => spawnSync(process.execPath, ["--disable-warning=ExperimentalWarning", join(SCRIPTS, "ledger.ts"), ...a], { cwd: root, encoding: "utf-8" });
   const imp = node("import", "--root", root, "saved");
-  assert.equal(imp.status, 0, imp.stderr);
-  assert.match(imp.stdout, /1 runs \(1 skipped: no jobs file\)/);
+  assert.equal(imp.status, 3, imp.stderr);
+  assert.match(imp.stdout, /1 runs \(1 with no jobs file\)/);
   assert.equal(readdirSync(join(root, "docs/ledger/ci")).length, 1);
   const again = node("import", "saved");
   assert.match(again.stdout, /0 lines added/);

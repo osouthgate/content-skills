@@ -206,7 +206,7 @@ export interface LedgerRun {
   carriedJobs?: number;
   /** Set only when GitHub has more jobs than were read, so every total here is too low. */
   jobsTotal?: number;
-  /** Set when GitHub did not return the attempt. It holds no times, and each pull tries it again. */
+  /** Set when GitHub did not return the attempt, or an import had no jobs file for it. It holds no times, and each pull tries it again. */
   unread?: true;
 }
 
@@ -351,14 +351,44 @@ export function unreadRun(run: RawRun, attempt: number, known: boolean): LedgerR
   };
 }
 
+/**
+ * The earlier attempts that an attempt in `runs` proves, but that `all` does not hold. Worked out on
+ * each read and never stored, because their time is not known: each ran after the attempt before it
+ * that is there (`createdAt`, empty when there is none), and before the next one (`completedAt`).
+ */
+export function lostAttempts(runs: LedgerRun[], all: LedgerRun[] = runs): LedgerRun[] {
+  const held = new Map(all.map((r) => [r.key, r]));
+  const out = new Map<string, LedgerRun>();
+  for (const { jobsTotal: _, ...r } of [...runs].sort((a, b) => a.attempt - b.attempt)) {
+    let createdAt = "";
+    for (let attempt = 1; attempt < r.attempt; attempt++) {
+      const key = runKey(r.runId, attempt);
+      const there = held.get(key);
+      if (there) createdAt = ranAt(there);
+      else if (!out.has(key)) {
+        out.set(key, {
+          ...r, key, attempt, createdAt, conclusion: null, startedAt: null, completedAt: r.startedAt ?? r.completedAt,
+          wallSeconds: null, queueSeconds: null, jobSeconds: 0, jobs: [], carriedJobs: 0, unread: true,
+        });
+      }
+    }
+  }
+  return [...out.values()];
+}
+
 /** True when some of the attempt's jobs are not in the line, so its times cannot be used. */
 export function isPartial(r: LedgerRun): boolean {
   return r.unread === true || r.jobsTotal !== undefined;
 }
 
+/** True when an imported line knows at least as much as the line the ledger holds, so it may replace it. */
+export function mayReplace(held: LedgerRun, next: LedgerRun): boolean {
+  return !isPartial(next) || (isPartial(held) && next.jobs.length >= held.jobs.length);
+}
+
 /** True when the attempt ran in the window, or can have: a lost attempt may have no start time. */
 export function mayBeIn(r: LedgerRun, w: { from: string; to: string }): boolean {
-  if (r.unread && r.attempt > 1 && !r.startedAt) return r.createdAt < w.to && (r.completedAt ?? w.from) >= w.from;
+  if (r.unread && !r.startedAt && (r.attempt > 1 || !r.createdAt)) return r.createdAt < w.to && (r.completedAt ?? w.from) >= w.from;
   return ranAt(r) >= w.from && ranAt(r) < w.to;
 }
 
@@ -379,15 +409,13 @@ export function mayRepeatJobs(r: LedgerRun): boolean {
 
 /** What the lines of a ledger leave out. Each gap makes a cost wrong, so the reader is told. */
 export function coverageGaps(runs: LedgerRun[], all: LedgerRun[] = runs): string[] {
-  const keys = new Set(all.map((r) => r.key));
-  const missing = new Set<string>();
-  for (const r of runs) for (let n = 1; n < r.attempt; n++) if (!keys.has(runKey(r.runId, n))) missing.add(runKey(r.runId, n));
+  const missing = lostAttempts(runs, all).length;
   const partial = runs.filter((r) => r.jobsTotal !== undefined).length;
   const repeated = runs.filter(mayRepeatJobs).length;
   const out: string[] = [];
-  if (missing.size) out.push(`${missing.size} earlier attempt(s) are not in the ledger, so costs and failures are a lower bound. Pull again to add them.`);
+  if (missing) out.push(`${missing} earlier attempt(s) are not in the ledger, so costs and failures are a lower bound. Pull again, or import their jobs files, to add them.`);
   const unread = runs.filter((r) => r.unread).length;
-  if (unread) out.push(`${unread} attempt(s) could not be read from GitHub, so costs and failures are a lower bound. Each pull that covers them tries again.`);
+  if (unread) out.push(`${unread} attempt(s) could not be read, so costs and failures are a lower bound. Each pull that covers them tries again, and an import with their jobs files adds them.`);
   if (partial) out.push(`${partial} run(s) hold only part of their jobs, so costs are a lower bound.`);
   if (repeated) out.push(`${repeated} rerun(s) were read before reruns were split, so jobs that did not run again may be counted twice. Pull again to correct them.`);
   return out;

@@ -89,6 +89,13 @@ node SKILL/scripts/diff-guard.ts tests --before junit-before --after junit-after
   runs list as `runs.json` (`{ "workflow_runs": [...] }`) and each run's jobs as
   `jobs-<runId>.json` (`{ "jobs": [...] }`), then import the folder. For an
   earlier attempt, add it to the list and save `jobs-<runId>-<attempt>.json`.
+  When a file or an earlier attempt is missing, `import` names the gap and
+  exits 3. `report` then shows it. An attempt with no line can have run at any
+  time before the next one that is there, so `compare` refuses all windows that
+  touch that time. Save the files and import again to fill the gap. An
+  incomplete import never replaces a complete line. For `compare`, pass
+  `--assume-settled` once every run has finished. It skips the pull check only,
+  never a known gap.
 - `pull` first checks how many API requests are left and stops, writing
   nothing, if the new runs would use them all. A complete pull records its time
   and start day in `test-results/ci-ledger/pull-state.json`; `compare` reads it.
