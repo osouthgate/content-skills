@@ -166,13 +166,17 @@ def load_proofs(store):
         return {}
     try:
         proofs = json.loads(store.read_text(encoding="utf-8"))
-        for proof in proofs.values():
+        for key, proof in proofs.items():
             datetime.date.fromisoformat(proof["date"])
             proof["words"]
+            # Match the exclusive choice in prove, even for a manually edited or cached proof.
+            if ("file" in proof) == ("run" in proof):
+                raise ValueError(f"{key}: proof must have exactly one of run or file")
             if "file" in proof:
-                proof["file"] + ""
+                if not isinstance(proof["file"], str) or not proof["file"]:
+                    raise ValueError(f"{key}: file is not a non-empty path")
             elif not (isinstance(proof["run"], list) and proof["run"] and all(isinstance(part, str) for part in proof["run"])):
-                raise ValueError("run is not a command")
+                raise ValueError(f"{key}: run is not a command")
     except (ValueError, KeyError, TypeError, AttributeError) as error:
         raise SystemExit(f"{store} is not valid ({error!r}); restore it from git, then run prove again")
     return proofs
@@ -305,7 +309,8 @@ def main(argv=None):
             else:
                 failed.append(f"{key}: {what}; the owner must approve this: {approval}")
     if not args.cached:
-        commands = {tuple(p["run"]) for k, p in proofs.items() if k in rules and "run" in p}
+        # problems() has already reported known no-op proofs; never execute them.
+        commands = {tuple(p["run"]) for k, p in proofs.items() if k in rules and "run" in p and not no_op(p["run"])}
         for command in sorted(commands):
             print(f"$ {shlex.join(command)}", file=sys.stderr, flush=True)
             # With --json, stdout holds only the result.

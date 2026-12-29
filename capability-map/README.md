@@ -31,9 +31,10 @@ Python 3.9 or newer. No packages.
 
 - The check guards the words of a rule, not its test. A weaker test still
   passes. Read test changes in review.
-- A passing command proves only what the test checks. `prove` refuses `true` and
-  `-c pass`, and output that says that no test ran. A test tool that is silent
-  about it still passes. See the test fail first.
+- A passing command proves only what the test checks. `prove` and `check` refuse `true`
+  and `-c pass`, and output that says that no test ran. A stored proof must
+  contain exactly one of a command or a report, even with `check --cached`.
+  A test tool that is silent about it still passes. See the test fail first.
 - If your agents use your own GitHub login, you cannot approve your own pull
   request. `assets/ci.yml` shows labels instead. A label is for one exact change, but
   an agent with that login can add it too. So it is a record, not a lock.

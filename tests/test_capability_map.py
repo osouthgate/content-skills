@@ -195,10 +195,25 @@ class CapabilityMapTest(unittest.TestCase):
                 code, out = self.run_map("check", *extra)
                 self.assertEqual(code, 1, (command, extra))
                 self.assertIn("find: the proof command tests nothing", out)
+                self.assertNotIn("$ ", out, "Invalid proof must not execute")
         store.write_text(json.dumps({"find": {**good["find"], "run": []}}))
         self.assertEqual(self.run_map("check")[0], 1)
         store.write_text(json.dumps(good))
         self.assertEqual(self.run_map("check", "--base", "HEAD")[0], 0)
+
+    def test_a_proof_cannot_mix_a_report_with_a_run(self):
+        (self.dir / "report.txt").write_text("measured")
+        self.assertEqual(self.run_map("prove", "find", "--file", "report.txt")[0], 0)
+        path = self.dir / "features/proof.json"
+        proofs = json.loads(path.read_text())
+        # The report is genuine, but a second field must not execute a command.
+        proofs["find"]["run"] = [sys.executable, "-c", "open('ran-command', 'w').close()"]
+        path.write_text(json.dumps(proofs))
+        for flags in ((), ("--cached",)):
+            code, out = self.run_map("check", *flags)
+            self.assertEqual(code, 1, out)
+            self.assertIn("exactly one of run or file", out)
+        self.assertFalse((self.dir / "ran-command").exists())
 
     def base(self, *rules):
         self.write("Feature: S\n" + "".join(rules))
