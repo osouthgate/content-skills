@@ -15,6 +15,11 @@ import subprocess
 import sys
 from pathlib import Path
 
+# A git hook sets these. They would make git use another checkout.
+GIT_LOCATION = {
+    "GIT_DIR", "GIT_WORK_TREE", "GIT_INDEX_FILE", "GIT_COMMON_DIR", "GIT_PREFIX",
+    "GIT_OBJECT_DIRECTORY", "GIT_ALTERNATE_OBJECT_DIRECTORIES", "GIT_NAMESPACE",
+}
 KEPT = {"baseline", "keep", "keep-simpler"}
 
 
@@ -23,9 +28,10 @@ class Halt(Exception):
 
 
 def git(folder: Path, *arguments: str) -> str:
+    environment = {key: value for key, value in os.environ.items() if key not in GIT_LOCATION}
     result = subprocess.run(
         ["git", *arguments], cwd=folder, capture_output=True, text=True,
-        env={**os.environ, "GIT_LITERAL_PATHSPECS": "1"},
+        env={**environment, "GIT_LITERAL_PATHSPECS": "1"},
     )
     if result.returncode:
         raise Halt(f"git {arguments[0]} failed: {result.stderr.strip()}")
