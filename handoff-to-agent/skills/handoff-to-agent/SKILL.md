@@ -105,7 +105,9 @@ python3 "$WRITE_PY" \
 
 The script removes the payload file only after the handoff is saved. If it fails, it
 says so and the payload stays: fix the problem and run the command again. If you stop
-without a handoff, delete that payload file.
+without a handoff, delete that payload file. If the script says "Do not use" a file, show
+that path to the user: the file can hold a change from another program, so do not delete
+it yourself.
 
 Payload shape:
 
