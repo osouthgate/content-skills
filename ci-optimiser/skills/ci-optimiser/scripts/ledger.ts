@@ -66,10 +66,9 @@ import {
   coverageGaps,
   dayOf,
   formatDay,
+  hasTimeGap,
   jobsTotal,
-  isPartial,
   lostAttempts,
-  mayRepeatJobs,
   mayReplace,
   mergeDay,
   normaliseRun,
@@ -273,7 +272,7 @@ async function pull(): Promise<void> {
   // Read again a line with a gap, and a rerun's line from before attempts were split: it may repeat jobs.
   const ledger = loadLedger();
   const held = new Set(ledger.filter((r) => !r.unread).map((r) => r.key));
-  const known = new Set(ledger.filter((r) => !isPartial(r) && !mayRepeatJobs(r)).map((r) => r.key));
+  const known = new Set(ledger.filter((r) => !hasTimeGap(r)).map((r) => r.key));
   const base = workflow
     ? `https://api.github.com/repos/${repo}/actions/workflows/${encodeURIComponent(workflow)}/runs`
     : `https://api.github.com/repos/${repo}/actions/runs`;
