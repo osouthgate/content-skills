@@ -31,7 +31,7 @@
  * look at a window chosen before looking: running `compare` again and again
  * until it says "faster" is not allowed (SKILL.md, rules).
  */
-import { type LedgerRun, quantile } from "./ledger-lib.ts";
+import { type LedgerRun, quantile, ranAt } from "./ledger-lib.ts";
 
 export const MIN_RUNS = 5;
 /** Beyond this many pairs the exact table gets slow, so a normal approximation is used and named. */
@@ -185,7 +185,7 @@ export interface Sample {
 export class CompareError extends Error {}
 
 function inWindow(r: LedgerRun, w: Window): boolean {
-  return r.createdAt >= w.from && r.createdAt < w.to;
+  return ranAt(r) >= w.from && ranAt(r) < w.to;
 }
 
 /** Runs of the same workflow, trigger and branch: the "comparable" set both sides draw from. */
@@ -193,10 +193,17 @@ function candidateRuns(runs: LedgerRun[], o: CompareOptions): LedgerRun[] {
   return runs.filter((r) => r.event === o.event && (!o.branch || r.branch === o.branch) && (!o.workflow || r.workflow === o.workflow));
 }
 
+/** Every run in either window that the comparison draws from. */
+export function comparedRuns(runs: LedgerRun[], o: CompareOptions): LedgerRun[] {
+  return candidateRuns(runs, o).filter((r) => inWindow(r, o.before) || inWindow(r, o.after));
+}
+
 export function selectSamples(runs: LedgerRun[], o: CompareOptions): { before: Sample; after: Sample } {
   if (o.metric === "job" && !o.job) throw new CompareError("--job is required (a job name from the report), or use --metric wall with --workflow");
   if (o.metric === "wall" && !o.workflow) throw new CompareError("--metric wall needs --workflow (the run's wall time is only comparable inside one workflow)");
-  const pool = candidateRuns(runs, o).filter((r) => inWindow(r, o.before) || inWindow(r, o.after));
+  const pool = comparedRuns(runs, o);
+  const partial = pool.filter((r) => r.jobsTotal !== undefined).map((r) => r.key);
+  if (partial.length) throw new CompareError(`the ledger holds only part of the jobs of ${partial.join(", ")}, so the windows are not comparable. Choose windows without them.`);
 
   if (o.metric === "job") {
     const names = new Set<string>();
@@ -233,8 +240,9 @@ export function selectSamples(runs: LedgerRun[], o: CompareOptions): { before: S
       out.finished += 1;
       if (conclusion === "failure") out.failed += 1;
       if (conclusion === "success" && secs !== null) out.seconds.push(secs);
-      out.firstAt = out.firstAt === null || r.createdAt < out.firstAt ? r.createdAt : out.firstAt;
-      out.lastAt = out.lastAt === null || r.createdAt > out.lastAt ? r.createdAt : out.lastAt;
+      const at = ranAt(r);
+      out.firstAt = out.firstAt === null || at < out.firstAt ? at : out.firstAt;
+      out.lastAt = out.lastAt === null || at > out.lastAt ? at : out.lastAt;
     }
     return out;
   };
@@ -325,6 +333,16 @@ export interface PullState {
   since: string;
   /** The workflow file the pull was limited to, or null for all. */
   workflow: string | null;
+  /** owner/name in lower case. Null in a record from before it was kept. */
+  repo?: string | null;
+}
+
+/** The last pull settles only the repository and the workflow it read. Returns the reason to refuse, or null. */
+export function pullScopeProblem(state: PullState, repo: string | null, runs: LedgerRun[]): string | null {
+  if (repo && state.repo !== repo) return `the last pull was for ${state.repo ?? "a repository it did not record"}, not ${repo}. Pull ${repo} again, then compare.`;
+  const other = state.workflow && runs.find((r) => r.path !== null && !r.path.endsWith(`/${state.workflow}`));
+  if (other) return `the last pull was for the workflow ${state.workflow}, and the windows hold runs of ${other.path}. Pull that workflow, or all of them, then compare.`;
+  return null;
 }
 
 /**

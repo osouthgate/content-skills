@@ -5,6 +5,7 @@
  *   node SKILL/scripts/selection-replay.ts --root . --prs-file prs.json --tests-regex '\.test\.tsx?$' --json
  *
  * Saved PRs are an array of {number, title, files: [paths]}, newest first.
+ * Add ciSkipped: true or false when the PR's CI run shows whether the tests ran.
  * Include both names of a renamed file. Input paths are relative to --root.
  */
 import { execFileSync } from "node:child_process";
@@ -18,17 +19,30 @@ const USAGE = "usage: selection-replay.ts (--tests glob | --tests-regex pattern)
 const args = process.argv.slice(2);
 const SKIP = new Set(["node_modules", ".git", "dist", "build", "coverage"]);
 
-function sources(root: string): Map<string, string> {
+/** The code, and the names of outside packages when a package.json declares any. */
+function sources(root: string): { files: Map<string, string>; packages?: Set<string> } {
   const files = new Map<string, string>();
+  const manifests: Record<string, unknown>[] = [];
   function walk(dir: string): void {
     for (const entry of readdirSync(join(root, dir), { withFileTypes: true })) {
       const file = posix.join(dir, entry.name);
       if (entry.isDirectory() && !SKIP.has(entry.name)) walk(file);
+      if (entry.isFile() && entry.name === "package.json") manifests.push(JSON.parse(readFileSync(join(root, file), "utf-8")));
       if (entry.isFile() && isCode(file)) files.set(file, readFileSync(join(root, file), "utf-8"));
     }
   }
   walk("");
-  return files;
+  if (!manifests.length) return { files };
+  const packages = new Set<string>();
+  for (const manifest of manifests) {
+    for (const field of ["dependencies", "devDependencies", "peerDependencies", "optionalDependencies"]) {
+      for (const [name, version] of Object.entries(manifest[field] ?? {})) {
+        if (!/^(?:workspace|file|link|portal):/.test(String(version))) packages.add(name.replace(/^@types\//, ""));
+      }
+    }
+  }
+  for (const manifest of manifests) packages.delete(String(manifest.name)); // a local package is not an outside one
+  return { files, packages };
 }
 
 function savedPulls(text: string): Pull[] {
@@ -36,11 +50,11 @@ function savedPulls(text: string): Pull[] {
   if (!Array.isArray(rows)) throw new Error("--prs-file: expected an array of merged PRs");
   for (const row of rows) {
     if (!row || !Number.isSafeInteger(row.number) || row.number < 1 || typeof row.title !== "string" ||
-        !Array.isArray(row.files) || !row.files.every((f: unknown) => typeof f === "string" && f && !posix.isAbsolute(f) && !f.split("/").includes(".."))) {
-      throw new Error("--prs-file: expected {number, title, files: [repo-relative paths]} for each PR");
+        ![undefined, true, false].includes(row.ciSkipped) || !Array.isArray(row.files) || !row.files.every((f: unknown) => typeof f === "string" && f && !posix.isAbsolute(f) && !f.split("/").includes(".."))) {
+      throw new Error("--prs-file: expected {number, title, files: [repo-relative paths]} for each PR, with an optional ciSkipped: true or false");
     }
   }
-  return rows.map((row) => ({ number: row.number, title: row.title, files: row.files.map((f: string) => posix.normalize(f)) }));
+  return rows.map((row) => ({ number: row.number, title: row.title, files: row.files.map((f: string) => posix.normalize(f)), ciSkipped: row.ciSkipped }));
 }
 
 function githubPulls(repo: string, count: number): Pull[] {
@@ -92,7 +106,8 @@ function main(): void {
     if (!dir || posix.isAbsolute(dir) || dir.split("/").includes("..")) throw new Error("--test-dirs: expected repo-relative directories");
     return posix.normalize(dir).replace(/\/$/, "");
   });
-  const graph = buildGraph(sources(root), (f) => regex ? regex.test(f) : posix.matchesGlob(f, glob!), testDirs);
+  const { files, packages } = sources(root);
+  const graph = buildGraph(files, (f) => regex ? regex.test(f) : posix.matchesGlob(f, glob!), testDirs, packages);
   const pulls = saved ? savedPulls(readFileSync(resolve(root, saved), "utf-8")).slice(0, n ? Number(n) : undefined)
     : githubPulls(repo!, Number(n ?? 90));
   const times = options.get("--times");

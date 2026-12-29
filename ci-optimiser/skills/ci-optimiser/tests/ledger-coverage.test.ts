@@ -1,0 +1,195 @@
+// Run: node --test tests/*.test.ts   (Node 22.18+; no installs)
+// `pull` against a made-up GitHub: a preload replaces fetch, so nothing leaves this machine.
+import { test, type TestContext } from "node:test";
+import assert from "node:assert/strict";
+import { spawnSync } from "node:child_process";
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { dirname, join } from "node:path";
+import { fileURLToPath } from "node:url";
+
+import { type LedgerRun, parseDay } from "../scripts/ledger-lib.ts";
+
+const LEDGER = join(dirname(fileURLToPath(import.meta.url)), "..", "scripts", "ledger.ts");
+const FETCH = `
+import { appendFileSync, readFileSync } from "node:fs";
+globalThis.fetch = async (url) => {
+  const api = JSON.parse(readFileSync(process.env.FAKE_API, "utf-8"));
+  const { pathname, searchParams } = new URL(url);
+  appendFileSync(process.env.FAKE_API + ".log", pathname + "\\n");
+  const page = Number(searchParams.get("page") ?? 1);
+  const day = searchParams.get("created");
+  if (pathname === "/rate_limit") return Response.json({ resources: { core: { remaining: api.remaining ?? 5000, reset: 0 } } });
+  if (day) {
+    const all = api.runs.filter((r) => pathname.startsWith("/repos/" + r.repo + "/") && r.created_at.startsWith(day));
+    return Response.json({ total_count: all.length, workflow_runs: all.slice(page * 100 - 100, page * 100) });
+  }
+  const found = api[pathname];
+  if (!found) return new Response("not found", { status: 404 });
+  if (!Array.isArray(found)) return Response.json(found);
+  return Response.json({ total_count: found.length, jobs: found.slice(page * 100 - 100, page * 100) });
+};
+`;
+
+const daysAgo = (days: number, seconds = 0): string => new Date(Math.floor(Date.now() / 1000) * 1000 - days * 86_400_000 + seconds * 1000).toISOString().replace(".000Z", "Z");
+const run = (repo: string, id: number, attempt: number, created: string, started = created, conclusion = "success") => ({
+  repo, id, name: "CI", path: ".github/workflows/ci.yml", run_attempt: attempt, event: "push", conclusion, head_branch: "main", head_sha: `sha${id}`,
+  display_title: `Commit ${id}`, pull_requests: [], created_at: created, run_started_at: started, updated_at: started, html_url: `https://github.com/${repo}/actions/runs/${id}`,
+});
+const job = (name: string, at: string, seconds: number, conclusion = "success") => ({
+  id: 1, name, conclusion, created_at: at, started_at: at, completed_at: new Date(Date.parse(at) + seconds * 1000).toISOString(), labels: ["ubuntu-latest"], steps: [],
+});
+
+function setup(t: TestContext) {
+  const root = mkdtempSync(join(tmpdir(), "ci-coverage-"));
+  t.after(() => rmSync(root, { recursive: true, force: true }));
+  writeFileSync(join(root, "fetch.mjs"), FETCH);
+  const api = join(root, "api.json");
+  const ledger = (...args: string[]) => spawnSync(process.execPath, ["--disable-warning=ExperimentalWarning", "--import", join(root, "fetch.mjs"), LEDGER, ...args, "--root", root],
+    { encoding: "utf-8", env: { ...process.env, GITHUB_TOKEN: "made-up", GITHUB_REPOSITORY: "", FAKE_API: api } });
+  return {
+    root, ledger,
+    serve: (body: Record<string, unknown>) => writeFileSync(api, JSON.stringify(body)),
+    asked: () => { const log = api + ".log"; const text = existsSync(log) ? readFileSync(log, "utf-8") : ""; writeFileSync(log, ""); return text; },
+    lines: (): LedgerRun[] => {
+      const dir = join(root, "docs/ledger/ci");
+      return readdirSync(dir).sort().flatMap((f) => parseDay(readFileSync(join(dir, f), "utf-8"), f));
+    },
+  };
+}
+
+test("pull keeps every attempt, and an attempt holds only the jobs that ran in it", (t) => {
+  const { serve, ledger, lines, asked } = setup(t);
+  const [first, second, third] = [daysAgo(1), daysAgo(1, 1000), daysAgo(1, 2000)];
+  const jobs = "/repos/o/a/actions/runs/7/attempts";
+  serve({
+    runs: [run("o/a", 7, 3, first, third)],
+    // GitHub gives a later attempt its own created_at here, but the list keeps the first one.
+    [`${jobs}/1`]: run("o/a", 7, 1, first, first, "failure"),
+    [`${jobs}/2`]: run("o/a", 7, 2, second, second, "failure"),
+    [`${jobs}/1/jobs`]: [job("build", first, 300), job("test", first, 60, "failure")],
+    [`${jobs}/2/jobs`]: [job("build", first, 300), job("test", second, 60, "failure")],
+    [`${jobs}/3/jobs`]: [job("build", first, 300), job("test", third, 60)],
+  });
+  const pulled = ledger("pull", "--repo", "o/a");
+  assert.equal(pulled.status, 0, pulled.stderr);
+  assert.deepEqual(lines().map((r) => [r.key, r.conclusion, r.createdAt, r.startedAt, r.jobSeconds, r.queueSeconds]), [
+    ["7:1", "failure", first, first, 360, 0], ["7:2", "failure", first, second, 60, 0], ["7:3", "success", first, third, 60, 0],
+  ]);
+  asked();
+  assert.match(ledger("pull", "--repo", "o/a").stdout, /0 new; 0 lines added/);
+  assert.doesNotMatch(asked(), /attempts/, "an unchanged attempt is not read again");
+  const report = ledger("report", "--days", "7").stdout;
+  assert.match(report, /\| CI \| 3 \| 8\.0 \|/);
+  assert.doesNotMatch(report, /lower bound|counted twice/);
+});
+
+test("a rerun inside the window counts, even when its run was created before --since", (t) => {
+  const { serve, ledger, lines } = setup(t);
+  const [created, rerun] = [daysAgo(20), daysAgo(1)];
+  const jobs = "/repos/o/a/actions/runs/8/attempts";
+  serve({
+    runs: [run("o/a", 8, 2, created, rerun), run("o/a", 9, 1, created), run("o/a", 10, 2, created, daysAgo(19))],
+    [`${jobs}/1`]: run("o/a", 8, 1, created, created, "failure"),
+    [`${jobs}/1/jobs`]: [job("test", created, 60, "failure")],
+    [`${jobs}/2/jobs`]: [job("test", rerun, 600)],
+  });
+  const pulled = ledger("pull", "--repo", "o/a");
+  assert.equal(pulled.status, 0, pulled.stderr);
+  assert.deepEqual(lines().map((r) => r.key), ["8:1", "8:2"]);
+  assert.match(ledger("report", "--days", "3").stdout, /\| CI \| 1 \| 10\.0 \|/, "the rerun belongs to the day it ran");
+});
+
+test("lines from before attempts were split are read again, and until then the report says so", (t) => {
+  const { root, serve, ledger, lines } = setup(t);
+  const [first, second] = [daysAgo(1), daysAgo(1, 1000)];
+  const jobs = "/repos/o/a/actions/runs/7/attempts";
+  mkdirSync(join(root, "docs/ledger/ci"), { recursive: true });
+  const old = { v: 1, key: "7:2", runId: 7, attempt: 2, workflow: "CI", path: null, event: "push", branch: "main", sha: "s", prs: [], title: "", conclusion: "success",
+    createdAt: first, startedAt: second, completedAt: second, wallSeconds: 60, queueSeconds: 0, jobSeconds: 360, jobs: [], url: "https://github.com/o/a/actions/runs/7" };
+  writeFileSync(join(root, `docs/ledger/ci/${first.slice(0, 10)}.jsonl`), JSON.stringify(old) + "\n");
+  assert.match(ledger("report").stdout, /1 earlier attempt.*lower bound[\s\S]*1 rerun.*counted twice/);
+  serve({
+    runs: [run("o/a", 7, 2, first, second)],
+    [`${jobs}/1`]: run("o/a", 7, 1, first, first, "failure"),
+    [`${jobs}/1/jobs`]: [job("build", first, 300), job("test", first, 60, "failure")],
+    [`${jobs}/2/jobs`]: [job("build", first, 300), job("test", second, 60)],
+  });
+  assert.equal(ledger("pull", "--repo", "o/a").status, 0);
+  assert.deepEqual(lines().map((r) => [r.key, r.jobSeconds]), [["7:1", 360], ["7:2", 60]]);
+});
+
+test("an attempt GitHub no longer has is reported as a gap", (t) => {
+  const { serve, ledger } = setup(t);
+  const [first, second] = [daysAgo(1), daysAgo(1, 1000)];
+  serve({ runs: [run("o/a", 7, 2, first, second)], "/repos/o/a/actions/runs/7/attempts/2/jobs": [job("test", second, 60)] });
+  const pulled = ledger("pull", "--repo", "o/a");
+  assert.equal(pulled.status, 3);
+  assert.match(pulled.stderr, /INCOMPLETE.*7:1/);
+  assert.match(ledger("report").stdout, /1 earlier attempt.*lower bound/);
+});
+
+test("a run with more jobs than the pull reads is marked, and compare refuses it", (t) => {
+  const { serve, ledger, lines } = setup(t);
+  const runs = [4, 5].map((d, i) => run("o/a", 20 + i, 1, daysAgo(d)));
+  serve({
+    runs,
+    "/repos/o/a/actions/runs/20/attempts/1/jobs": Array.from({ length: 1001 }, (_, i) => job(`test ${i}`, runs[0]!.created_at, 60)),
+    "/repos/o/a/actions/runs/21/attempts/1/jobs": [job("test 0", runs[1]!.created_at, 60)],
+  });
+  const pulled = ledger("pull", "--since", "8d", "--repo", "o/a");
+  assert.equal(pulled.status, 3);
+  assert.match(pulled.stderr, /INCOMPLETE.*20:1/);
+  assert.deepEqual(lines().map((r) => [r.key, r.jobs.length, r.jobsTotal]), [["21:1", 1, undefined], ["20:1", 1000, 1001]]);
+  assert.match(ledger("report", "--days", "8").stdout, /1 run.*part of their jobs.*lower bound/);
+  const compared = ledger("compare", "--job", "test 0", "--event", "push", "--before", `${daysAgo(7)}..${daysAgo(4.5)}`, "--after", `${daysAgo(4.5)}..${daysAgo(3)}`);
+  assert.equal(compared.status, 2, compared.stdout + compared.stderr);
+  assert.match(compared.stderr, /only part of the jobs.*20:1/);
+});
+
+test("two repositories in one ledger are never added together", (t) => {
+  const { serve, ledger } = setup(t);
+  const at = daysAgo(3);
+  serve({
+    runs: [run("o/a", 30, 1, at), run("o/b", 31, 1, at)],
+    "/repos/o/a/actions/runs/30/attempts/1/jobs": [job("test", at, 60)],
+    "/repos/o/b/actions/runs/31/attempts/1/jobs": [job("test", at, 6000)],
+  });
+  assert.equal(ledger("pull", "--since", "9d", "--repo", "o/a").status, 0);
+  assert.match(ledger("report").stdout, /`o\/a`/, "one repository needs no flag");
+  assert.equal(ledger("pull", "--since", "9d", "--repo", "o/b").status, 0);
+  const windows = ["--job", "test", "--event", "push", "--before", `${daysAgo(8)}..${daysAgo(5)}`, "--after", `${daysAgo(5)}..${daysAgo(2)}`];
+  for (const command of [["report"], ["compare", ...windows]]) {
+    const mixed = ledger(...command);
+    assert.notEqual(mixed.status, 0);
+    assert.match(mixed.stderr, /2 repositories \(o\/a, o\/b\).*--repo/);
+  }
+  assert.match(ledger("report", "--repo", "O/A").stdout, /\| CI \| 1 \| 1\.0 \|/);
+  const stale = ledger("compare", ...windows, "--repo", "o/a");
+  assert.equal(stale.status, 2);
+  assert.match(stale.stderr, /last pull was for o\/b/);
+  assert.equal(ledger("compare", ...windows, "--repo", "o/b").status, 3, "too few runs, but the right pull");
+});
+
+test("a pull of one workflow does not settle another", (t) => {
+  const { serve, ledger } = setup(t);
+  const at = daysAgo(3);
+  serve({ runs: [run("o/a", 30, 1, at)], "/repos/o/a/actions/runs/30/attempts/1/jobs": [job("test", at, 60)] });
+  const windows = ["--job", "test", "--event", "push", "--before", `${daysAgo(8)}..${daysAgo(5)}`, "--after", `${daysAgo(5)}..${daysAgo(2)}`];
+  assert.equal(ledger("pull", "--since", "9d", "--repo", "o/a").status, 0);
+  assert.equal(ledger("pull", "--since", "9d", "--repo", "o/a", "--workflow", "docs.yml").status, 0);
+  const other = ledger("compare", ...windows);
+  assert.equal(other.status, 2);
+  assert.match(other.stderr, /last pull was for the workflow docs\.yml/);
+  assert.equal(ledger("pull", "--since", "9d", "--repo", "o/a", "--workflow", "ci.yml").status, 0);
+  assert.equal(ledger("compare", ...windows).status, 3);
+});
+
+test("the request check counts both requests an earlier attempt needs", (t) => {
+  const { serve, ledger } = setup(t);
+  const at = daysAgo(1);
+  serve({ runs: [run("o/a", 7, 6, at)], remaining: 60 });
+  const pulled = ledger("pull", "--repo", "o/a");
+  assert.equal(pulled.status, 1);
+  assert.match(pulled.stderr, /at least 11 GitHub API requests/);
+});
