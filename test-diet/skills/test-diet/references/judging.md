@@ -28,10 +28,11 @@ How to run it safely:
 4. Revert exactly: `git checkout -- <file>`. Check `git status` is clean again.
 5. Run the test again. It must pass.
 
-Write down the mutation and the failure message. That record is a kill
-witness. A test that survives every mutation you ran is a candidate for rewrite or
-deletion. A surviving test can also mean that the behaviour has no protection
-at all. Before you delete, check that another test covers it.
+Record the concrete case, mutation, assertion and observed failure. This is a
+kill witness for that particular case, not all inputs to the function. A test
+that survives your mutation may need a stronger assertion, or the mutation may
+not reach its case. Investigate; deletion still needs the evidence below or
+authorized retirement of the obligation.
 
 Common reasons a test survives:
 
@@ -46,7 +47,75 @@ Common reasons a test survives:
 Make a change that keeps every observable result: rename a private function,
 split a function in two, reorder two internal steps, change a private data
 shape. Run the test. If it fails, it is pinned to the implementation. Rewrite
-it to assert what a user sees, or delete it.
+it to assert what a user sees. Delete only under the evidence rule below.
+
+## Does a caller's test already cover it?
+
+A caller killing one mutation is not proof of equivalent protection. Map
+each asserted case separately; `formatPrice` may be called by `renderInvoice`,
+yet a positive-price invoice need not test how a refund is formatted.
+
+1. List each obligation and the relevant input/state: ordinary and boundary
+   rounding, error paths, signs, identity, ordering, durable effects, absence
+   and any exhaustive or property-based cases. Record the expected observable
+   result or invariant from the requirement, not the implementation.
+2. Identify the proposed kept caller test. Check what its fixture actually
+   passes to the real inner unit, what preconditions it reaches, and which
+   observable result it asserts. Code coverage, shared source paths, and a
+   generic nonzero exit are not equivalent assertions. A test with a different
+   case is not a replacement merely because one mutation breaks them both.
+3. Make a **discriminating** production mutation that breaks this specific case
+   without breaking unrelated ones; run the original and proposed kept tests.
+   For a missing guard, mutate that guard at the relevant input boundary.
+   A mutation that makes all results wrong, crashes setup, or causes a timeout
+   cannot demonstrate equivalence. Check the failure is the expected vs actual
+   observation for this case, not just a similar-looking message.
+4. Run each covering test alone twice with the case-specific mutation and twice
+   without it; confirm the same failure and the unmutated pass. Revert exactly.
+   Verify absence claims with a companion positive case. If the original test
+   is vacuous, show the kept test asserts the intended obligation and kills its
+   discriminating mutation anyway; do not infer protection from the vacuous
+   test's green result.
+5. Decide. Delete or merge only after all obligations map to kept tests of
+   equal protection. Otherwise improve the caller test if that is a better
+   design, or keep the inner test. Fast pure-function tables, property tests,
+   edge combinations and fault-injection fixtures are often better proof than
+   an expensive caller suite with coarser assertions. Keep them where
+   replacement would lose precision, exhaustive coverage, reliability, or
+   disproportionate time/cost. Public exports and dynamic callers count too;
+   lack of a static caller is not by itself permission to delete.
+
+### Example: one broad failure is a false match
+
+A unit test checks that a fee is capped at 100 for an amount of 110. A caller
+test checks that the receipt for an amount of 40 has a fee of 40. Returning
+zero breaks both tests, but a mutation that removes only the cap breaks the
+110 case while the caller's 40 case still passes. Keep the cap test. A caller
+test asserting the receipt fee is exactly 100 for an amount of 110 does cover
+that case if the cap-only mutation kills it and the clean run passes.
+
+A cheap, runnable demonstration including a transitive deletion is in
+`test-diet/evals/redundancy/trial.py` from the repository root. It is a decision
+fixture, not a mechanical proof that an agent followed these instructions.
+
+### Record each cut and replay after the batch
+
+| Removed test/case | Relevant input/state | Observable expected result | Discriminating mutation | Final kept test | Mutated assertion (expected/actual) | Clean/reverted result |
+|---|---|---|---|---|---|---|
+| unit cap / above-limit | amount 110 | fee 100 | remove only cap | receipt cap | fee 100 / 110 | pass |
+
+Name the actual test IDs, fixture and command; for multiple table rows or
+invariants record each independent obligation. Keep the original test if
+any record is incomplete. For a requirement no longer needed, record the
+authorized requirement change instead; no proof should silently disappear.
+
+Inner code can have several layers. If a middle layer's test covers an inner
+test and you also delete the middle test, a previously green proof chain no
+longer counts. Resolve each obligation to a final kept test, and **after all
+cuts replay every recorded discriminating mutation against the final covering
+test(s)**, checking its specific assertion and clean pass after revert. If
+anything is missing or inconclusive, restore the relevant test or add equivalent
+protection and replay. A deleted test cannot cover another deleted test.
 
 ## Absence tests
 
@@ -58,10 +127,14 @@ feature is broken for another reason.
 
 | Edit 1 (breaks it) | Edit 2 (survives it) | Action |
 |---|---|---|
-| fails | passes | Keep. |
-| fails | fails | Rewrite to the public interface. |
-| passes | passes | Rewrite it. Delete it only if another test covers the behaviour (SKILL.md, step 7). |
-| passes | fails | Rewrite it, or delete it on the same condition. It proves nothing and it costs upkeep. |
+| fails | passes | Keep by default. Delete only if equivalent case-specific protection is proved in the final kept set. |
+| fails | fails | Investigate implementation coupling; prefer rewrite without losing the obligation. |
+| passes | passes | Investigate whether the mutation reaches the case. Rewrite a weak assertion; delete only with equivalent proof or authorized retirement. |
+| passes | fails | Investigate or rewrite. Failure on an internal refactor does not by itself prove the behaviour is dispensable. |
+
+These decisions apply to skipped or apparently vacuous tests as well. If
+required coverage is missing or uncertain, keep or repair the test rather
+than cutting it.
 
 ## When to skip a new test
 
