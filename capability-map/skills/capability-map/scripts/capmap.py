@@ -106,8 +106,10 @@ def proofs_at(ref, root):
 def no_op(command):
     """The obvious commands that pass and test nothing. It cannot catch them all."""
     name = pathlib.PurePath(command[0]).name
-    return name in ("true", ":") or (name.startswith(("python", "node")) and command[1:2] in (["-c"], ["-e"])
-                                     and command[2:] in (["pass"], [""]))
+    return (name in ("", "true", ":")
+            or (name.startswith(("python", "node")) and command[1:2] in (["-c"], ["-e"]) and command[2:] in (["pass"], [""]))
+            or (name in ("sh", "bash", "dash", "zsh") and command[1:2] == ["-c"]
+                and "".join(command[2:3]).strip() in ("", "true", ":", "exit", "exit 0")))
 
 
 def run(command, out):
@@ -146,7 +148,8 @@ def changes(before, after):
         else:
             continue
         states = [f"{r['words']} {'@planned' in r['tags']}" if r else "none" for r in (old, new)]
-        yield key, what, f"rule:{key}@{hashlib.sha256(' > '.join(states).encode()).hexdigest()[:10]}"
+        # A GitHub label has room for 34 characters of the id. The words have the full id, so the digest does too.
+        yield key, what, f"rule:{key[:34]}@{hashlib.sha256(' > '.join(states).encode()).hexdigest()[:10]}"
 
 
 def tag(rule, name, default=None):
@@ -194,6 +197,8 @@ def problems(rules, proofs, today):
             continue
         if proof["words"] != rule["words"]:
             yield key, "stale: the words changed after the proof"
+        if "run" in proof and no_op(proof["run"]):
+            yield key, f"the proof command tests nothing: {shlex.join(proof['run'])}"
         if "file" in proof:
             if not pathlib.Path(proof["file"]).is_file():
                 yield key, f"proof file is missing: {proof['file']}"

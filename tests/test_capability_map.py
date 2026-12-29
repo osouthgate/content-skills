@@ -182,6 +182,24 @@ class CapabilityMapTest(unittest.TestCase):
             self.assertIn("tests nothing", out)
         self.assertFalse((self.dir / "features/proof.json").exists())
 
+    def test_check_refuses_a_recorded_command_that_tests_nothing(self):
+        self.run_map("prove", "find", "--", *OK)
+        self.git("init", "-q")
+        self.git("add", ".")
+        self.git("commit", "-qm", "base")
+        store = self.dir / "features/proof.json"
+        good = json.loads(store.read_text())
+        for command in (["true"], ["/bin/true"], ["sh", "-c", "true"], ["bash", "-c", ":"], ["bash", "-c", "exit 0"], [""]):
+            store.write_text(json.dumps({"find": {**good["find"], "run": command}}))
+            for extra in ([], ["--cached"], ["--base", "HEAD"]):
+                code, out = self.run_map("check", *extra)
+                self.assertEqual(code, 1, (command, extra))
+                self.assertIn("find: the proof command tests nothing", out)
+        store.write_text(json.dumps({"find": {**good["find"], "run": []}}))
+        self.assertEqual(self.run_map("check")[0], 1)
+        store.write_text(json.dumps(good))
+        self.assertEqual(self.run_map("check", "--base", "HEAD")[0], 0)
+
     def base(self, *rules):
         self.write("Feature: S\n" + "".join(rules))
         self.git("init", "-q")
@@ -249,6 +267,21 @@ class CapabilityMapTest(unittest.TestCase):
         self.assertEqual(self.approvals(out.split("a: agreed rule changed (approved")[1]), [second])
         self.assertEqual(self.run_map("check", "--base", "HEAD", "--approve", first, "--approve", second)[0], 0)
         self.write(change.replace("ONE", "ONCE"))
+        self.assertEqual(self.run_map("check", "--base", "HEAD", "--approve", first, "--approve", second)[0], 1)
+
+    def test_the_approval_of_a_long_id_fits_in_a_github_label(self):
+        long = "search." + "x" * 60
+        self.base("  @id:a @planned\n  Rule: one\n")
+        both = "".join(f"  @id:{long}{end} @planned\n  Rule: two\n" for end in "12")
+        self.write("Feature: S\n  @id:a @planned\n  Rule: one\n" + both)
+        out = self.run_map("check", "--base", "HEAD")[1]
+        self.assertIn(f"{long}1: new agreed rule", out)
+        first, second = self.approvals(out)
+        self.assertNotEqual(first, second)
+        self.assertLessEqual(max(len(first), len(second)), 50)
+        self.assertEqual(self.run_map("check", "--base", "HEAD", "--approve", first)[0], 1)
+        self.assertEqual(self.run_map("check", "--base", "HEAD", "--approve", first, "--approve", second)[0], 0)
+        self.write("Feature: S\n  @id:a @planned\n  Rule: one\n" + both.replace("two", "three"))
         self.assertEqual(self.run_map("check", "--base", "HEAD", "--approve", first, "--approve", second)[0], 1)
 
     def test_a_command_that_ran_no_tests_is_not_proof(self):
