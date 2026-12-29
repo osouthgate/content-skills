@@ -956,16 +956,6 @@ def transcribe_chunk_openai(
     return str(result).strip()
 
 
-def ollama_executable() -> str:
-    executable = shutil.which("ollama")
-    if executable:
-        return executable
-    mise_install = Path.home() / ".local/share/mise/installs/ollama/latest/bin/ollama"
-    if mise_install.is_file():
-        return str(mise_install)
-    raise RuntimeError("Ollama is not installed or is not available on PATH.")
-
-
 def is_this_machine(url: str) -> bool:
     host = urlsplit(url).hostname or ""
     try:
@@ -1095,31 +1085,24 @@ def resolve_transcriber(args: argparse.Namespace) -> str:
     )
 
 
-ANSI_ESCAPE = re.compile(r"\x1B(?:[@-Z\\-_]|\[[0-?]*[ -/]*[@-~])")
-
-
 def transcribe_chunk_ollama(audio_path: Path, model: str, host: str) -> str:
-    prompt = (
-        "Transcribe all speech in this audio verbatim. Use proper punctuation and "
-        "capitalization. Do not summarize, add commentary, or omit content."
-    )
-    environment = os.environ.copy()
-    environment["OLLAMA_HOST"] = host
-    if is_this_machine(host):
-        for name in [name for name in environment if name.lower().endswith("_proxy")]:
-            del environment[name]
-    result = subprocess.run(
-        [
-            ollama_executable(), "run", model, "--nowordwrap",
-            str(audio_path), prompt,
-        ],
-        check=True,
-        capture_output=True,
-        text=True,
+    # This is the request that `ollama run MODEL FILE` makes. The command can follow a redirect with the audio,
+    # and `ollama_json` cannot.
+    response = ollama_json(
+        host,
+        "/api/generate",
+        {
+            "model": model,
+            "stream": False,
+            "prompt": (
+                "Transcribe all speech in this audio verbatim. Use proper punctuation and "
+                "capitalization. Do not summarize, add commentary, or omit content."
+            ),
+            "images": [base64.b64encode(audio_path.read_bytes()).decode()],  # Ollama takes audio here too
+        },
         timeout=1800,
-        env=environment,
     )
-    transcript = ANSI_ESCAPE.sub("", result.stdout).strip()
+    transcript = str(response.get("response") or "").strip()
     transcript = re.sub(
         r"<?\|?(?:user|assistant|system|super|end)\|?>?",
         " ",
