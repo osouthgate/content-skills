@@ -53,7 +53,11 @@ For each skill, before the first check:
 1. **Is it installed?** Look in the skill list of this session. Match the
    skill name only: the part after `@` can differ. In Claude Code,
    `claude plugin list` also shows a plugin that is installed but not loaded.
-   Write `installed`, `not installed` or `cannot tell`.
+   Write `installed`, `not installed` or `cannot tell`. The same name does not
+   prove that it is the same skill. Before you run a script from it, read where
+   it comes from: the marketplace, the repository link in its plugin file, or its
+   folder. If you do not know the source, use only its text, or pull in the
+   design.
 2. **If not, offer to install it.** Ask the user once, with all missing skills
    in one question and the commands ready. Install only after a yes. A new
    plugin can need a new session before it loads, so pull in the design for
@@ -100,6 +104,10 @@ the computer that it runs on. A scratch folder or a clone does not stop that.
   a hook or a dependency, read that part before you run it.
 - **No such place:** answer `cannot check`, and give what you found by reading.
   Only the user can decide to run a named builder's code on their own computer.
+
+- **Skill scripts:** the scanners of a skill are code too, installed or pulled
+  in. Run them in the same place, on your copy. With no such place, use only the
+  text of the skill.
 
 ## Check one PR
 
