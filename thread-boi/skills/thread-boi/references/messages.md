@@ -7,14 +7,17 @@ Change the words to fit. Keep the parts.
 ```text
 You are the checker for <repo>. Use the thread-boi skill (if you do not have
 it, read https://github.com/osouthgate/content-skills/blob/main/thread-boi/skills/thread-boi/SKILL.md).
-Builders: <threads or people>. Who merges: <who>.
+Builders whose code you can run: <threads or people>. Where: <container or cloud session>.
+Who merges: <who>. The user agreed that builders wait for you: <yes | no>.
 Standing decisions: <for example, local tests are enough while CI is blocked>.
 You do not edit, approve or merge. Log: <path>. Start with PR <number>.
 ```
 
 ## Start message to a builder
 
-Tell a builder to wait only if the user agreed to it.
+Tell a builder to wait only if the user agreed to it. If not, leave out the
+paragraph lines from "Before you merge" to "other work", and ask for the PR number and
+the head commit only.
 
 ```text
 I check the pull requests for <repo>, at the request of <user>.
@@ -34,7 +37,7 @@ PR <number> at <short commit>, on main <short commit>: yes | no | cannot check
 
 Checks: doc-diet <shown|said|missing|not needed>, test-diet <...>, check-my-work <...>
         (my source: installed | pulled in | short check)
-I ran: <command>: <counts>. The PR says <counts>. With open PRs: <result>.
+I ran: <command>: <counts>. The PR says <counts>. With open PRs <numbers and commits>: <result>. Left out, only read: <numbers, or none>.
 I broke: <behaviour>: <test that failed, or "no test failed">.
 I tried to get past: <guard>: <result, or "no new guard">.
 Other reviews: <finding>: <true | not true | none>.

@@ -28,6 +28,12 @@ builder and answers yes or no. It never edits the code.
 2. If you say no, it reads the skill from this repository and follows it.
 3. With no network, it uses a short built-in version and says so.
 
+## What it runs
+
+It runs code only from builders that you name, in a container or a cloud session
+that it can throw away. It only reads all other pull requests. It has no lock on
+the merge: builders wait for its answer only if you agree to that.
+
 ## Cost
 
 Each merge waits for an independent test run, so merges are slower. Use it when
