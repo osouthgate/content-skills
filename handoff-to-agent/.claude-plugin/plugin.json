@@ -1,7 +1,7 @@
 {
   "name": "handoff-to-agent",
   "description": "Cross-harness session handoff: write a handoff document summarizing the session and remaining work, print a paste-ready first-move prompt, then optionally spawn the target agent (cursor/agent, claude, codex, agy) in Herdr after confirmation.",
-  "version": "0.2.1",
+  "version": "0.2.2",
   "author": {
     "name": "Oliver Southgate",
     "url": "https://github.com/osouthgate"

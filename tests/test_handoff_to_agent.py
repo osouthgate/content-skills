@@ -323,11 +323,47 @@ class HandoffTest(unittest.TestCase):
                f"sys.argv = sys.argv[1:]\nrunpy.run_path(sys.argv[0], run_name='__main__')"
         for more in ([], ["--new-payload"]):
             with self.subTest(more):
-                self.write(mine, *more, code=swap)
+                run = self.write(mine, *more, code=swap)
                 self.assertTrue(share.is_symlink(), "the swap did not run")
+                self.assertNotEqual(run.returncode, 0)
+                self.assertNotIn("_FILE=", run.stdout, "a path that is not the file was printed")
                 self.assertEqual([p for p in outside.rglob("*") if p.is_file()], [])
                 share.unlink()
                 moved.rename(share)
+
+    def test_a_handoff_that_is_not_at_its_path_keeps_the_draft(self):
+        path, _ = self.finish(self.start(self.tmp, "first"))
+        folder, moved, text = path.parent, self.root / "moved", '{"summary": "the only draft"}'
+        hook = "import os, runpy, secrets, sys\nreal = {name}\ndef change(arg):\n    result = real(arg)\n    {change}\n    return result\n" \
+               "{name} = change\nsys.argv = sys.argv[1:]\nrunpy.run_path(sys.argv[0], run_name='__main__')"
+        move = f"os.rename({str(folder)!r}, {str(moved)!r})"
+        other = f"f = max(os.scandir({str(folder)!r}), key=lambda e: e.stat().st_mtime_ns).path; "
+        for case, name, change in (
+                ("moved", "secrets.token_hex", move),
+                ("new folder", "secrets.token_hex", f"{move}; os.mkdir({str(folder)!r})"),
+                ("link", "secrets.token_hex", f"{move}; os.symlink({str(moved)!r}, {str(folder)!r})"),
+                ("replaced", "os.fsync", f"{other}open(f + '.new', 'w').write('not ours'); os.replace(f + '.new', f)"),
+                ("copied", "os.fsync", f"{other}open(f + '.new', 'w').write(open(f).read()); os.replace(f + '.new', f)"),
+                ("edited", "os.fsync", f"{other}open(f, 'a').write('more')")):
+            with self.subTest(case):
+                payload = self.new_payload()
+                payload.write_text(text)
+                run = self.write(payload, code=hook.format(name=name, change=change))
+                self.assertNotEqual(run.returncode, 0)
+                self.assertNotIn("Traceback", run.stderr)
+                self.assertNotIn("HANDOFF_FILE", run.stdout)
+                self.assertEqual(payload.read_text(), text)
+                self.assertIn(f"still in {payload}", run.stderr)
+                if moved.exists():
+                    folder.unlink() if folder.is_symlink() else folder.rmdir() if folder.exists() else None
+                    moved.rename(folder)
+                left = [file for file in folder.iterdir() if file != path]
+                self.assertEqual(len(left), case in ("replaced", "copied"), "only our own file is removed")
+                self.assertTrue(path.exists())
+                self.assertEqual(self.write(payload).returncode, 0, "the same draft works when the folder is back")
+                self.assertFalse(payload.exists())
+                for file in folder.iterdir():
+                    file.unlink() if file != path else None
 
     def test_launch_sends_the_path_only_and_refuses_a_changed_file(self):
         bin_dir = self.tmp / "bin"
