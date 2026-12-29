@@ -31,4 +31,10 @@ jobs:
             --jq ".[] | select(.user.login == \"$OWNER\" and .commit_id == \"$HEAD\" and .state != \"COMMENTED\") | .state" | tail -n 1)
           args=(--base "$BASE")
           if [ "$state" = "APPROVED" ]; then args+=(--approved); fi
+          # If you and your agents share one login, use labels in place of the review: delete the
+          # `state` lines, add `labeled, unlabeled, opened, synchronize, reopened` as pull_request
+          # types, and turn on these lines. The failed check prints the name of the label.
+          # A label is for one exact change, and has at most 50 characters. An agent with your login can add it too.
+          #   while read -r label; do args+=(--approve "$label"); done < <(
+          #     gh api --paginate "repos/$GITHUB_REPOSITORY/issues/$PR/labels" --jq '.[].name')
           python3 scripts/capmap.py check "${args[@]}"

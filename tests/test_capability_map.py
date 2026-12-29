@@ -1,6 +1,7 @@
 import json
 import os
 from pathlib import Path
+import re
 import subprocess
 import sys
 import tempfile
@@ -180,6 +181,93 @@ class CapabilityMapTest(unittest.TestCase):
             self.assertEqual(code, 1)
             self.assertIn("tests nothing", out)
         self.assertFalse((self.dir / "features/proof.json").exists())
+
+    def base(self, *rules):
+        self.write("Feature: S\n" + "".join(rules))
+        self.git("init", "-q")
+        self.git("add", ".")
+        self.git("commit", "-qm", "base")
+
+    def approvals(self, out):
+        return re.findall(r"rule:\S+@[0-9a-f]{10}", out)
+
+    def test_list_finds_a_word_of_the_rule_itself(self):
+        self.write("Feature: T\n  @id:live.tasks\n  Rule: A click on a task checkbox changes the file\n", "writing.feature")
+        out = self.run_map("list", "CHECKBOX")[1]
+        self.assertIn("live.tasks", out)
+        self.assertNotIn("find", out)
+
+    def test_a_planned_rule_needs_no_proof_until_it_is_built(self):
+        self.write(FIND.replace("@id:find", "@id:find @planned"))
+        code, out = self.run_map("check")
+        self.assertEqual(code, 0)
+        self.assertIn("1 planned rule has no proof yet", out)
+        self.assertIn("find\tplanned", self.run_map("list")[1])
+        self.assertIn("remove @planned", self.run_map("prove", "find", "--", *OK)[1])
+        code, out = self.run_map("check")
+        self.assertEqual(code, 1)
+        self.assertIn("find: has proof, so remove @planned", out)
+        self.write(FIND)
+        self.assertEqual(self.run_map("check")[0], 0)
+
+    def test_a_built_planned_rule_needs_no_second_approval_but_the_way_back_does(self):
+        self.base("  @id:find @planned\n  Rule: one\n")
+        self.write("Feature: S\n  @id:find\n  Rule: one\n")
+        self.run_map("prove", "find", "--", *OK)
+        self.assertEqual(self.run_map("check", "--base", "HEAD")[0], 0)
+        self.git("commit", "-qam", "built")
+        self.git("add", ".")
+        self.git("commit", "-qm", "proof")
+        (self.dir / "features/proof.json").unlink()
+        self.write("Feature: S\n  @id:find @planned\n  Rule: one\n")
+        code, out = self.run_map("check", "--base", "HEAD")
+        self.assertEqual(code, 1)
+        self.assertIn("find: agreed rule marked @planned again", out)
+
+    def test_a_planned_rule_keeps_its_words(self):
+        self.base("  @id:find @planned\n  Rule: one\n")
+        self.write("Feature: S\n  @id:find @planned\n  Rule: two\n")
+        self.assertIn("find: agreed rule changed", self.run_map("check", "--base", "HEAD")[1])
+
+    def test_a_new_rule_or_a_draft_becomes_agreed_only_with_the_owner(self):
+        self.base("  @id:a @planned\n  Rule: one\n", "  @id:b @draft\n  Rule: two\n")
+        self.write("Feature: S\n  @id:a @planned\n  Rule: one\n  @id:b @planned\n  Rule: two\n  @id:c @planned\n  Rule: three\n")
+        code, out = self.run_map("check", "--base", "HEAD")
+        self.assertEqual(code, 1)
+        for key in "bc":
+            self.assertIn(f"{key}: new agreed rule", out)
+        self.assertNotIn("a: ", out)
+        self.assertEqual(self.run_map("check", "--base", "HEAD", "--approved")[0], 0)
+
+    def test_an_approval_is_for_one_exact_change(self):
+        self.base("  @id:a @planned\n  Rule: one\n  @id:b @planned\n  Rule: two\n")
+        change = "Feature: S\n  @id:a @planned\n  Rule: ONE\n  @id:b @planned\n  Rule: TWO\n"
+        self.write(change)
+        first, second = self.approvals(self.run_map("check", "--base", "HEAD")[1])
+        code, out = self.run_map("check", "--base", "HEAD", "--approve", first)
+        self.assertEqual(code, 1)
+        self.assertEqual(self.approvals(out.split("a: agreed rule changed (approved")[1]), [second])
+        self.assertEqual(self.run_map("check", "--base", "HEAD", "--approve", first, "--approve", second)[0], 0)
+        self.write(change.replace("ONE", "ONCE"))
+        self.assertEqual(self.run_map("check", "--base", "HEAD", "--approve", first, "--approve", second)[0], 1)
+
+    def test_a_command_that_ran_no_tests_is_not_proof(self):
+        for words in ("Ran 0 tests in 0.0s", "collected 0 items", "no tests ran", "No tests found", "# tests 0", "0 passed; 7 filtered out",
+                      "\x1b[33mno test files found\x1b[0m", "ok pkg 0.1s [no tests to run]"):
+            code, out = self.run_map("prove", "find", "--", sys.executable, "-c", f"print({words!r})")
+            self.assertEqual(code, 1, words)
+            self.assertIn("ran no tests", out)
+        for words in ("Ran 10 tests in 0.0s", "running 0 tests\nrunning 2 tests", "3 passed, 0 failed", "# tests 1", "1 test, 0 tests failed"):
+            self.assertEqual(self.run_map("prove", "find", "--", sys.executable, "-c", f"print({words!r})")[0], 0, words)
+
+    def test_check_fails_when_a_proof_command_now_runs_no_tests(self):
+        (self.dir / "count").write_text("3")
+        self.run_map("prove", "find", "--", sys.executable, "-c", "print('Ran', open('count').read(), 'tests')")
+        self.assertEqual(self.run_map("check")[0], 0)
+        (self.dir / "count").write_text("0")
+        code, out = self.run_map("check")
+        self.assertEqual(code, 1)
+        self.assertIn("proof command ran no tests", out)
 
     def test_a_scenario_before_the_first_rule_is_refused(self):
         self.write("Feature: S\n  Scenario: loose\n    Then x\n  @id:find\n  Rule: one\n")

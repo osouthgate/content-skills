@@ -6,7 +6,8 @@ A very light map of what your product promises.
 - Write rules only for what matters. All other work has only tests.
 - Each agreed rule has proof: a test command that passed, or a dated report.
 - An SLA is a rule with a number, a source line and a proof date.
-- One check fails on missing proof, stale proof, and changed or removed rules.
+- One check fails on missing proof, stale proof, and new, changed or removed rules.
+- `@draft` marks a rule that is not agreed. `@planned` marks one that is agreed but not built.
 
 There are no other documents. It says what must be true. It does not say how to
 design or build, so use it next to whatever skills you use for that.
@@ -31,12 +32,14 @@ Python 3.9 or newer. No packages.
 - The check guards the words of a rule, not its test. A weaker test still
   passes. Read test changes in review.
 - A passing command proves only what the test checks. `prove` refuses `true` and
-  `-c pass`, but another command that runs no tests still passes. See the test fail first.
-- If your agents use your own GitHub login, the CI approval cannot work: you
-  cannot approve your own pull request.
+  `-c pass`, and output that says that no test ran. A test tool that is silent
+  about it still passes. See the test fail first.
+- If your agents use your own GitHub login, you cannot approve your own pull
+  request. `assets/ci.yml` shows labels instead. A label is for one exact change, but
+  an agent with that login can add it too. So it is a record, not a lock.
 - A `--file` report is checked for presence, age and edits. An `@sla` report
   must hold a digit, but nothing judges the value.
-- `--approved` is an ordinary flag. The lock is in CI: a review by the owner,
+- `--approved` and `--approve` are ordinary flags. The lock is in CI: a review by the owner,
   from an account that agents do not use. See `skills/capability-map/assets/ci.yml`.
   A pull request can edit the workflow, so keep the workflow under owner review.
 - `check --cached` skips the commands, so a code change does not fail it.
