@@ -184,6 +184,9 @@ class SafeRedirectHandler(HTTPRedirectHandler):
         old_parts, new_parts = urlparse(req.full_url), urlparse(newurl)
         if new and (old_parts.scheme, old_parts.netloc) != (new_parts.scheme, new_parts.netloc):
             new.remove_header("Authorization")
+        if new:
+            # ProxyHandler adds this again if the new URL also uses the proxy.
+            new.remove_header("Proxy-authorization")
         return new
 
 

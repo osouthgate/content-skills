@@ -380,6 +380,28 @@ class UntrustedUrlTests(unittest.TestCase):
         sent = {host: headers.get("Authorization") for host, _, headers in self.net.requests}
         self.assertEqual(sent, {"feed.example": "Bearer secret", "cdn.example": None})
 
+    def test_proxy_password_goes_to_the_proxy_only(self) -> None:
+        self.net.dns["proxy.example"] = [PUBLIC_IP]
+        self.net.pages["feed.example/t"] = (302, {"Location": "/again"}, b"")
+        self.net.pages["feed.example/again"] = (302, {"Location": "http://cdn.example/t"}, b"")
+        self.net.pages["cdn.example/t"] = (200, {}, b"{}")
+        environment = {
+            "http_proxy": "http://made-up:password@proxy.example",
+            "no_proxy": "cdn.example", "PODCAST_TRUST_PROXY": "1",
+        }
+        for trusted in (False, True):
+            with self.subTest(trusted=trusted), mock.patch.dict(os.environ, environment):
+                self.net.requests.clear()
+                podcast.http_bytes("http://feed.example/t", trusted=trusted)
+                sent = [
+                    (path, "Proxy-Authorization" in {key.title() for key in headers})
+                    for _, path, headers in self.net.requests
+                ]
+                self.assertEqual(sent, [
+                    ("http://feed.example/t", True), ("http://feed.example/again", True),
+                    ("/t", False),
+                ])
+
     @unittest.skipUnless(shutil.which("ffmpeg"), "needs ffmpeg")
     def test_downloaded_playlist_cannot_open_another_file(self) -> None:
         sound = self.root / "sound.wav"
