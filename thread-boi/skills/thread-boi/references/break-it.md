@@ -11,6 +11,7 @@ Do this in copies only. Each break gets its own copy.
 3. Break one behaviour. Run the check.
 4. Count the break as caught only if the expected assertion failed. A copy that
    did not build, or a script error, also "fails", and that proves nothing.
+   A different test that fails is probably a random failure: run the break again.
 5. If no test failed, find what the test does protect before you report it. Two
    settings can guard one behaviour.
 

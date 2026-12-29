@@ -124,8 +124,9 @@ each verdict, name the source: `installed`, `pulled in` or `short check`.
    The PR stays unmerged until the user answers. Tell the builder.
 
 **Blocking:** a false claim, a check that nobody could run, a test that cannot
-fail on a behaviour the PR promises, a new guard that is easy to get past, lost
-data, a security hole, a broken instruction, a change outside the agreed rules.
+fail on a behaviour the PR promises, a new test that fails at random, a new
+guard that is easy to get past, lost data, a security hole, a broken
+instruction, a change outside the agreed rules.
 **Not blocking:** style, ideas and old faults. Put these in one short list, or
 leave them out.
 
