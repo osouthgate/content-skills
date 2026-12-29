@@ -59,6 +59,8 @@ export interface RawStep {
 export interface RawJob {
   id: number;
   name: string;
+  /** The attempt that lists the job. A job that a rerun did not run again has the rerun's number too. */
+  run_attempt: number | null;
   conclusion: string | null;
   created_at: string | null;
   started_at: string | null;
@@ -131,6 +133,7 @@ function toRawJob(v: unknown): RawJob | null {
   return {
     id,
     name,
+    run_attempt: num(v.run_attempt),
     conclusion: str(v.conclusion),
     created_at: isoDateTime(v.created_at),
     started_at: isoDateTime(v.started_at),
@@ -407,6 +410,11 @@ export function mayRepeatJobs(r: LedgerRun): boolean {
   return r.attempt > 1 && r.carriedJobs === undefined;
 }
 
+/** Attempts whose job times are missing, not complete or counted twice, so a median near one can be wrong. */
+function timeGaps(runs: LedgerRun[]): LedgerRun[] {
+  return [...runs, ...lostAttempts(runs)].filter((r) => isPartial(r) || mayRepeatJobs(r));
+}
+
 /** What the lines of a ledger leave out. Each gap makes a cost wrong, so the reader is told. */
 export function coverageGaps(runs: LedgerRun[], all: LedgerRun[] = runs): string[] {
   const missing = lostAttempts(runs, all).length;
@@ -579,12 +587,18 @@ export interface ChangePoint {
   change: number;
 }
 
+/** The runs that change points use: the same code path every time, no PR noise. */
+function branchRuns(runs: LedgerRun[], branch: string): LedgerRun[] {
+  return runs.filter((r) => r.branch === branch && (r.event === "push" || r.event === "schedule"));
+}
+
 /**
  * Where did a job get slower or faster? For each job, on runs of the default
  * branch (push and schedule: the same code path every time, no PR noise),
  * compare the median of the K runs before each point with the K runs from it.
  * Report the largest shift per job when it is at least `minRatio` and
  * `minSeconds` — the commit of the first run after it is the suspect.
+ * A point is left out when an attempt with a gap can have run among those 2K runs.
  */
 export function changePoints(
   runs: LedgerRun[],
@@ -594,8 +608,9 @@ export function changePoints(
   const minRatio = opts.minRatio ?? 0.25;
   const minSeconds = opts.minSeconds ?? 60;
   const series = new Map<string, { r: LedgerRun; s: number }[]>();
-  for (const r of runs) {
-    if (r.branch !== opts.branch || (r.event !== "push" && r.event !== "schedule")) continue;
+  const onBranch = branchRuns(runs, opts.branch);
+  const gaps = timeGaps(onBranch);
+  for (const r of onBranch) {
     for (const j of r.jobs) {
       if (j.seconds === null || !isSpeed(j.conclusion)) continue;
       const key = `${r.workflow}\u0000${j.name}`;
@@ -612,6 +627,8 @@ export function changePoints(
       if (before <= 0) continue;
       const change = after / before - 1;
       if (Math.abs(change) < minRatio || Math.abs(after - before) < minSeconds) continue;
+      const span = { from: ranAt(pts[i - k]!.r), to: ranAt(pts[i + k - 1]!.r) };
+      if (gaps.some((g) => g.workflow === pts[i]!.r.workflow && (mayBeIn(g, span) || ranAt(g) === span.to))) continue;
       if (!best || Math.abs(change) > Math.abs(best.change)) {
         const [workflow, job] = key.split("\u0000") as [string, string];
         const first = pts[i]!.r;
@@ -677,6 +694,11 @@ function pctChange(cur: number | null, prev: number | null): string {
   return `${c > 0 ? "+" : ""}${c.toFixed(0)}%`;
 }
 
+/** The workflows of these attempts, for a sentence in the report. */
+function workflowNames(runs: LedgerRun[]): string {
+  return [...new Set(runs.map((r) => r.workflow))].sort().map((w) => `\`${w}\``).join(", ");
+}
+
 function table(head: string[], rows: (string | number)[][]): string {
   const line = (cells: (string | number)[]): string => `| ${cells.map((c) => String(c).replace(/\|/g, "/")).join(" | ")} |`;
   return [line(head), line(head.map(() => "---")), ...rows.map(line)].join("\n");
@@ -740,12 +762,16 @@ export function renderReport(
     "",
   );
 
-  const jobs = jobStats(runs, win, { from: prevFrom, to: from });
+  const prev = { from: prevFrom, to: from };
+  const jobs = jobStats(runs, win, prev);
+  const trendGaps = timeGaps(runs).filter((r) => mayBeIn(r, prev) || mayBeIn(r, win));
+  const noTrend = new Set(trendGaps.map((r) => r.workflow));
   out.push(`## Jobs by total runner time (top ${top})`, "", "The trend column compares this window's median with the window before it.", "");
+  if (trendGaps.length) out.push(`The trend says "gap" for ${workflowNames(trendGaps)}: an attempt that ran, or can have run, in one of the two windows is missing or not complete. Pull again, or import its jobs file, to compare them.`, "");
   out.push(
     table(
       ["workflow", "job", "runs", "total min", "p50 min", "p90 min", "trend (p50)", "failed"],
-      jobs.slice(0, top).map((j) => [j.workflow, j.job, j.runs, mins(j.totalSeconds), mins(j.p50), mins(j.p90), pctChange(j.p50, j.prevP50), j.failures]),
+      jobs.slice(0, top).map((j) => [j.workflow, j.job, j.runs, mins(j.totalSeconds), mins(j.p50), mins(j.p90), noTrend.has(j.workflow) ? "gap" : pctChange(j.p50, j.prevP50), j.failures]),
     ),
     "",
   );
@@ -762,7 +788,9 @@ export function renderReport(
 
   const cps = changePoints(runs, { branch: opts.branch });
   out.push(`## Where a job changed speed (\`${opts.branch}\` push and schedule runs)`, "");
-  if (cps.length === 0) out.push("No job moved by 25% and 60 s between two five-run windows.", "");
+  const cpGaps = timeGaps(branchRuns(runs, opts.branch));
+  if (cpGaps.length) out.push(`Not complete for ${workflowNames(cpGaps)}: an attempt is missing or not complete. No change of speed is shown near such a gap, so a job can have moved there.`, "");
+  if (cps.length === 0) out.push(`No job moved by 25% and 60 s between two five-run windows${cpGaps.length ? " that have no gap" : ""}.`, "");
   else {
     out.push(
       table(
