@@ -31,7 +31,7 @@ folder. Below, `SKILL` means that folder. Never assume a fixed install path.
 - `scripts/workflow-scan.ts`: hints from `.github/workflows` (no cancel of
   superseded runs, no timeout, full-history clones, no dependency cache, browser
   downloads, long serial jobs, a commit that runs on both `push` and
-  `pull_request`, `continue-on-error: true`, `max-parallel: 1`, fixed sleeps,
+  `pull_request`, CI that runs again for a PR title edit, `continue-on-error: true`, `max-parallel: 1`, fixed sleeps,
   cache keys that never hit). Hints are places to look, not verdicts.
 - `scripts/selection-replay.ts` estimates how much of the suite recent merged
   PRs would run. Pass `--tests 'test/**/*.test.ts' --repo owner/name --prs 90`,
@@ -110,6 +110,9 @@ edit the scripts for them.
    - **Queue p50.** A long queue means too few runners; no test change fixes that.
    - **Where a job changed speed.** Read the named commit first.
 
+   When asked to audit what CI is for, also ask what each check has caught
+   (techniques.md section 21).
+
    Total runner time and wall time are different costs. A PR waits for the
    **critical path**: the slowest chain of required checks and the jobs they
    `needs:`. Speeding up a job that runs beside a longer one saves runner
@@ -118,7 +121,8 @@ edit the scripts for them.
    across recent PRs, not by one slow outlier, and not by a check that is
    always present but never last. Read required checks from branch protection
    or rulesets (read only); if every required check is external, fall back to
-   the PR wall time itself.
+   the PR wall time itself. The person waits from push to ready to merge, so
+   count a review bot or an external check too when it finishes last.
 
    Size each cause in one of two honest ways, and say which:
    - **Observed:** the difference in median step time between runs of the same

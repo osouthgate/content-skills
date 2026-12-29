@@ -86,6 +86,27 @@ thing in its own PR, measure again.
   that people and merge tools wait on, or ask the owner before the name
   changes. Parallel jobs cost more runner time (each repeats setup), so check
   both wall and total in the ledger.
+- **Steps at the same time, in one job:** slow steps that do not depend on each
+  other (lint and type check, two builds) can run together with GitHub's
+  `parallel:` steps (June 2026). The job pays its setup once.
+
+  ```yaml
+  steps:
+    - uses: actions/checkout@v6
+    - parallel:
+        - name: Lint
+          run: npm run lint
+        - name: Types
+          run: npm run typecheck
+    - run: npm test
+  ```
+  `background: true` with `wait`, `wait-all` and `cancel` does the same by hand.
+  An old linter or reviewer may call these keys invalid: check the current
+  workflow syntax page, not memory. At most 10 background steps run at once. A
+  composite action cannot hold them. A background step's outputs and
+  `$GITHUB_ENV` changes are visible only after a `wait` that includes it. The
+  steps share one machine, so they can starve each other: measure the job, not
+  the steps, and never add up the times of steps that overlap. GitHub.com only.
 - **Within a job:** run test files in parallel processes when the files are
   independent (each uses its own temp folder, port and database). Prove it by
   running the full suite in parallel several times, in a random order, with the
@@ -136,6 +157,13 @@ thing in its own PR, measure again.
   settings). A cache that was listed and is gone earlier than that points at
   eviction: list sizes with `gh api repos/OWNER/NAME/actions/cache/usage`.
   A manual delete looks the same, so name the reason before ranking it.
+- **One small edit reruns the install.** A Dockerfile that copies the whole
+  source before it installs, or copies `package.json` when only a script in it
+  changed, installs everything again. Copy the lock file and what the install
+  reads first (for example `pnpm fetch`), then the source. Then build the real
+  image in CI: a faster trick in a benchmark can break a real build.
+- **Time each cache against none.** A cache that once helped can stop helping.
+  Compare them as above, and delete the one that is slower.
 - **Docker image builds** with no layer cache (`cache-from` and `cache-to`, or
   a builder that keeps one) rebuild every layer each run. Read the build log
   for layers rebuilt before adding one.
@@ -161,6 +189,11 @@ Rank files by time (section 0), then look in the top ten for:
   one where the test does not need a fresh process.
 - **One file with many slow end-to-end cases:** split it so it can share
   shards.
+
+**A fresh environment per test file** (for example Vitest's `isolate`) can cost
+more than the tests. Sharing workers (`isolate: false`) is often much faster,
+but state then leaks between files. Turn it on only when the suite passes
+several times in random order with the same test names.
 
 ## 8. Mocks that answer with a retryable error
 
@@ -250,7 +283,8 @@ their checks run again.
 
 ## 14. Hygiene checklist
 
-`scripts/workflow-scan.ts` checks the first ten automatically.
+`scripts/workflow-scan.ts` checks the first ten automatically, and the
+`edited` event type (section 15).
 
 | Check |
 |---|
@@ -270,8 +304,9 @@ their checks run again.
 
 ## 15. Trigger scope
 
-(Sections 15 to 20 are the later additions: trigger scope, a fast subset,
-build once, bill rounding, flaky reruns, and waiting for a machine.)
+(Sections 15 to 22 are the later additions: trigger scope, a fast subset,
+build once, bill rounding, flaky reruns, waiting for a machine, what each check
+has caught, and API rate limits.)
 
 Work that a change cannot affect is the cheapest work to remove, but only
 where the proof still runs somewhere.
@@ -287,7 +322,8 @@ where the proof still runs somewhere.
   checks still run when the PR is marked ready (`ready_for_review` in `types`).
 - **Event types:** `pull_request` runs on `opened`, `synchronize` and
   `reopened` by default. Adding `edited`, `labeled` or `assigned` re-runs CI
-  for a title or label change. Keep them out unless a job reads them.
+  for a title or label change. Keep them out unless a job reads them (the
+  scanner's `edited-trigger`).
 - **Filter before the runner starts.** A job that checks a comment's author or
   body in a step has already taken a runner. Put the check in the job's `if:`.
 - **Schedules:** a cron more often than anyone reads the result wastes runners;
@@ -307,6 +343,14 @@ often more than the merge decision needs.
   a long window (not a few hours), count each leg's **leg-unique failures**:
   runs where that leg failed and every other leg passed. Ignore skipped legs
   and any job that only reports other jobs' results.
+- **The same count for a slow check that almost never fails** (a deploy check,
+  a long end-to-end job): it is a candidate to run after merge, only for the
+  paths it covers. The owner decides. A red run there must lead to the merge
+  that broke it, then a fix or a revert, by a named person or agent. A release
+  is cut from a commit that passed the full set.
+- **Move in small steps.** One team that moved every slow check at once had a
+  red default branch for 6 of 31 hours and put two back (reported, not
+  reproduced here).
 - **Make it safe:**
   - A leg with leg-unique failures catches something no other leg catches. Do
     not move it. A subset on one OS cannot stand in for another OS.
@@ -388,6 +432,39 @@ the queued jobs hit.
   worker count to measure it.
 - **Moving a job to another runner** (macOS especially) can drop platform
   coverage and can change cost: an owner decision.
+
+## 21. What each check has caught
+
+Speed is not the only question. A check can cost minutes and prove nothing.
+
+- **Find:** for each check on PRs over two weeks or more, list its runs, time,
+  failures and what each failure was: a real defect, a flake, infrastructure or
+  the check itself. Read the logs; a red count alone does not say. Then count
+  how many of its runs were on PRs that touched what it covers.
+- **Look for:** a check that cannot fail (no tests matched, every step skipped,
+  an empty file list); a check that only fails for its own reasons; a check
+  that runs far more often than its paths change.
+- **Make it safe:** repair a check that cannot fail, or show the owner the
+  list. Narrow triggers with section 15. A check with no catch in the window is
+  not proved useless: the window can be short, and a security or payment check
+  earns its place without one. Removing a check or a test is the owner's
+  decision, never part of a speed change. For weak tests, use a test-trimming
+  pass that proves each deletion, as its own task.
+- **Repeat it** every few months: new checks and tests collect again.
+
+## 22. API rate limits
+
+With many agents or many open PRs, CI can fail or wait because the repository
+has no API requests left.
+
+- **Find:** rate-limit errors (403 or 429) in job logs. Then count which
+  workflow or bot makes the requests: runs per day times requests per run.
+  `gh api rate_limit` shows only the token that asks.
+- **Make it safe:** remove requests nobody needs first. A common one: each
+  merge rechecks every open PR. Use events, not polling. `GITHUB_TOKEN` has one
+  limit for the whole repository, shared by all its workflows. Moving the
+  largest user to its own GitHub App gives it a separate limit: an owner step,
+  with the least permissions it needs.
 
 ## Getting the data in a restricted session
 
