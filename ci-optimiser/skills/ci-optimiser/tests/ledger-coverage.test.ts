@@ -232,3 +232,173 @@ test("the request check counts both requests an earlier attempt needs", (t) => {
   assert.equal(pulled.status, 1);
   assert.match(pulled.stderr, /at least 11 GitHub API requests/);
 });
+
+/** Six slow runs 14 to 9 days ago and six fast ones 7 to 2 days ago, as `import` reads them. */
+function saved(root: string) {
+  const dir = join(root, "saved");
+  mkdirSync(dir);
+  const runs = Array.from({ length: 12 }, (_, i) => run("o/a", 100 + i, 1, daysAgo(i < 6 ? 14 - i : 13 - i)));
+  const save = (name: string, body: unknown) => writeFileSync(join(dir, name), JSON.stringify(body));
+  const list = (workflow_runs: unknown[]) => save("runs.json", { workflow_runs });
+  list(runs);
+  runs.forEach((r, i) => save(`jobs-${r.id}.json`, { jobs: [job("test", r.created_at, (i < 6 ? 600 : 300) + i)] }));
+  return { dir, runs, save, list };
+}
+const SAVED_WINDOWS = ["compare", "--job", "test", ...around(16, 8, 1), "--assume-settled"];
+
+test("import: a run with no jobs file stays a gap until its file is there", (t) => {
+  const { root, ledger, lines } = setup(t);
+  const { dir, runs, save } = saved(root);
+  rmSync(join(dir, "jobs-111.json"));
+  for (let i = 0; i < 2; i++) {
+    const imported = ledger("import", "saved");
+    assert.equal(imported.status, 3, imported.stdout + imported.stderr);
+    assert.match(imported.stderr, /INCOMPLETE.*111:1/);
+  }
+  assert.deepEqual(lines().filter((r) => r.unread).map((r) => r.key), ["111:1"]);
+  assert.match(ledger("report", "--days", "8").stdout, /1 attempt.*could not be read.*lower bound/);
+  const blocked = ledger(...SAVED_WINDOWS);
+  assert.equal(blocked.status, 2, blocked.stdout);
+  assert.match(blocked.stderr, /111:1/);
+  save("jobs-111.json", { jobs: [job("test", runs[11]!.created_at, 311)] });
+  const repaired = ledger("import", "saved");
+  assert.equal(repaired.status, 0, repaired.stderr);
+  assert.equal(lines().length, 12);
+  assert.doesNotMatch(ledger("report", "--days", "8").stdout, /lower bound/);
+  const compared = ledger(...SAVED_WINDOWS);
+  assert.equal(compared.status, 0, compared.stderr);
+  assert.match(compared.stdout, /verdict: median faster \(6 before, 6 after\)/);
+});
+
+test("import: an attempt that the list has two times, on different days, counts once", (t) => {
+  const { root, ledger, lines } = setup(t);
+  const { save, list } = saved(root);
+  const [first, second] = [daysAgo(9), daysAgo(1.5)];
+  save("jobs-7-1.json", { jobs: [job("test", first, 600)] });
+  save("jobs-7-2.json", { jobs: [job("test", second, 300)] });
+  // One copy is from the runs list, the other is the attempt read by itself.
+  list([run("o/a", 7, 1, first), run("o/a", 7, 2, first, second), run("o/a", 7, 2, second)]);
+  assert.equal(ledger("import", "saved").status, 0);
+  assert.deepEqual(lines().map((r) => r.key).sort(), ["7:1", "7:2"]);
+});
+
+test("import: an earlier attempt that is not in the list is a gap in each window it can have run in", (t) => {
+  const { root, ledger, lines } = setup(t);
+  const { runs, save, list } = saved(root);
+  // Created 14 days ago, ran a third time 2 days ago. Attempt 2 ran some time between.
+  const [created, second, last] = [daysAgo(14), daysAgo(10), daysAgo(2)];
+  const [first, third] = [run("o/a", 7, 1, created), run("o/a", 7, 3, created, last)];
+  save("jobs-7-1.json", { jobs: [job("test", created, 600)] });
+  save("jobs-7-3.json", { jobs: [job("test", last, 300)] });
+  list([...runs, first, third]);
+  const imported = ledger("import", "saved");
+  assert.equal(imported.status, 3, imported.stdout + imported.stderr);
+  assert.match(imported.stderr, /INCOMPLETE.*7:2/);
+  assert.equal(lines().some((r) => r.key === "7:2"), false, "its time is not known, so no line can hold it");
+  assert.match(ledger("report", "--days", "8").stdout, /1 earlier attempt.*not in the ledger.*lower bound/);
+  assert.match(ledger("compare", "--job", "test", ...around(8, 5, 3), "--assume-settled").stderr, /7:2/);
+  assert.doesNotMatch(ledger("compare", "--job", "test", ...around(20, 18, 15), "--assume-settled").stderr, /7:2/);
+  // GitHub gives an attempt read by itself its own created_at. The line must still fill the gap.
+  save("jobs-7-2.json", { jobs: [job("test", second, 600)] });
+  list([...runs, first, run("o/a", 7, 2, second), third]);
+  assert.equal(ledger("import", "saved").status, 0);
+  assert.equal(lines().filter((r) => r.runId === 7).length, 3);
+  assert.match(ledger(...SAVED_WINDOWS).stdout, /\(8 before, 7 after\)/);
+});
+
+test("import: a missing first attempt can have run at any earlier time, until a pull reads it", (t) => {
+  const { root, ledger, lines, serve } = setup(t);
+  const { runs, save, list } = saved(root);
+  // Saved by itself, attempt 2 says that it was created when it started.
+  const [first, second] = [daysAgo(9), daysAgo(1.5)];
+  save("jobs-7-2.json", { jobs: [job("test", second, 300)] });
+  list([...runs, run("o/a", 7, 2, second)]);
+  const imported = ledger("import", "saved");
+  assert.equal(imported.status, 3);
+  assert.match(imported.stderr, /INCOMPLETE.*7:1/);
+  assert.equal(lines().length, 13, "no line for attempt 1");
+  const older = ["compare", "--job", "test", ...around(16, 8, 1.7), "--assume-settled"];
+  const blocked = ledger(...older);
+  assert.equal(blocked.status, 2, blocked.stdout);
+  assert.match(blocked.stderr, /7:1/);
+  assert.doesNotMatch(ledger("compare", "--job", "test", ...around(1.4, 1, 0.5), "--assume-settled").stderr, /7:1/);
+  const at = "/repos/o/a/actions/runs/7/attempts";
+  serve({ runs: [run("o/a", 7, 2, first, second)], [`${at}/1`]: run("o/a", 7, 1, first), [`${at}/1/jobs`]: [job("test", first, 600)] });
+  const pulled = ledger("pull", "--since", "3d", "--repo", "o/a");
+  assert.equal(pulled.status, 0, pulled.stderr);
+  const compared = ledger(...older);
+  assert.equal(compared.status, 0, compared.stderr);
+  assert.match(compared.stdout, /verdict: median faster \(7 before, 6 after\)/);
+});
+
+for (const how of ["pull", "import"]) {
+  test(`a gap that ${how} fills under another day is replaced, not kept beside the attempt`, (t) => {
+    const { root, ledger, lines, serve } = setup(t);
+    const { save, list } = saved(root);
+    const [first, second] = [daysAgo(9), daysAgo(1.5)];
+    list([run("o/a", 7, 2, second)]);
+    assert.equal(ledger("import", "saved").status, 3);
+    const filed = lines().find((r) => r.key === "7:2");
+    assert.deepEqual([filed?.createdAt, filed?.unread], [second, true]);
+    const [before, after] = [[job("test", first, 600)], [job("test", second, 300)]];
+    save("jobs-7-1.json", { jobs: before });
+    save("jobs-7-2.json", { jobs: after });
+    const both = [run("o/a", 7, 1, first), run("o/a", 7, 2, first, second)];
+    list(both);
+    const at = "/repos/o/a/actions/runs/7/attempts";
+    serve({ runs: [both[1]], [`${at}/1`]: both[0], [`${at}/1/jobs`]: before, [`${at}/2/jobs`]: after });
+    const filled = how === "pull" ? ledger("pull", "--since", "3d", "--repo", "o/a") : ledger("import", "saved");
+    assert.equal(filled.status, 0, filled.stderr);
+    assert.deepEqual(lines().map((r) => [r.key, r.createdAt, r.unread]), [["7:1", first, undefined], ["7:2", first, undefined]]);
+  });
+}
+
+test("import: a jobs file of an earlier attempt does not fill a later one", (t) => {
+  const { root, ledger, lines } = setup(t);
+  const { save, list } = saved(root);
+  const [first, second] = [daysAgo(9), daysAgo(3)];
+  save("jobs-7.json", { jobs: [job("test", first, 600)] });
+  list([run("o/a", 7, 1, first), run("o/a", 7, 2, first, second)]);
+  const imported = ledger("import", "saved");
+  assert.equal(imported.status, 3, imported.stdout);
+  assert.match(imported.stderr, /INCOMPLETE.*7:2/);
+  assert.equal(lines().find((r) => r.key === "7:2")?.unread, true);
+});
+
+test("import: an incomplete import never replaces a complete line", (t) => {
+  const { root, ledger, lines } = setup(t);
+  const { dir, runs, save, list } = saved(root);
+  const [first, second] = [daysAgo(12), daysAgo(3)];
+  save("jobs-7-1.json", { jobs: [job("test", first, 600)] });
+  save("jobs-7-2.json", { jobs: [job("test", second, 300)] });
+  list([...runs, run("o/a", 7, 1, first), run("o/a", 7, 2, first, second)]);
+  assert.equal(ledger("import", "saved").status, 0);
+  const complete = lines();
+  rmSync(join(dir, "jobs-111.json"));
+  save("jobs-110.json", { total_count: 2, jobs: [job("lint", runs[10]!.created_at, 5)] });
+  const imported = ledger("import", "saved");
+  assert.equal(imported.status, 3, "the saved files are still not complete");
+  assert.match(imported.stderr, /INCOMPLETE.*110:1/);
+  assert.match(imported.stderr, /INCOMPLETE.*111:1/);
+  assert.deepEqual(lines(), complete);
+  assert.equal(ledger(...SAVED_WINDOWS).status, 0);
+  list([run("o/a", 7, 2, first, second)]);
+  assert.equal(ledger("import", "saved").status, 0, "the ledger already holds attempt 1");
+  assert.deepEqual(lines(), complete);
+});
+
+test("compare refuses an attempt that an older ledger leaves out with no line", (t) => {
+  const { root, ledger, lines } = setup(t);
+  const { runs, save, list } = saved(root);
+  const [first, second] = [daysAgo(12), daysAgo(3)];
+  save("jobs-7-1.json", { jobs: [job("test", first, 600)] });
+  save("jobs-7-2.json", { jobs: [job("test", second, 300)] });
+  list([...runs, run("o/a", 7, 1, first), run("o/a", 7, 2, first, second)]);
+  assert.equal(ledger("import", "saved").status, 0);
+  const file = join(root, `docs/ledger/ci/${first.slice(0, 10)}.jsonl`);
+  writeFileSync(file, readFileSync(file, "utf-8").split("\n").filter((l) => !l.includes('"7:1"')).join("\n"));
+  assert.equal(lines().some((r) => r.key === "7:1"), false);
+  const blocked = ledger(...SAVED_WINDOWS);
+  assert.equal(blocked.status, 2, blocked.stdout);
+  assert.match(blocked.stderr, /7:1/);
+});

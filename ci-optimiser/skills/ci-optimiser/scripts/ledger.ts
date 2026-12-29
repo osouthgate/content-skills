@@ -17,8 +17,11 @@
  * Choose both windows before looking. It needs 5 passed comparable runs a side, refuses a window
  * that has not settled (fast runs finish first), and exits 3 for too few runs and 4 when more runs
  * failed after than chance explains. Flags: --event (default pull_request), --branch, --label,
- * --workflow, --settle <hours, default 2>, --assume-settled (for a ledger made with `import`),
- * --min-runs (5 or more), --out <file>.
+ * --workflow, --settle <hours, default 2>, --assume-settled (for a ledger made with `import`; it
+ * skips the pull check only, never a known gap), --min-runs (5 or more), --out <file>.
+ *
+ * `import` exits 3 when an attempt is missing, has no jobs file of its own, or has only part of its
+ * jobs. `report` then shows the gap, and `compare` refuses the windows that it can touch.
  *
  * Flags: --root <project root, default cwd>, --repo owner/name, --dir <ledger dir,
  * default docs/ledger/ci>, --report-dir <default test-results/ci-ledger>, --out <file>.
@@ -61,10 +64,13 @@ import {
   type RawRun,
   byDay,
   coverageGaps,
+  dayOf,
   formatDay,
   jobsTotal,
   isPartial,
+  lostAttempts,
   mayRepeatJobs,
+  mayReplace,
   mergeDay,
   normaliseRun,
   parseDay,
@@ -144,24 +150,29 @@ function oneRepo(all: LedgerRun[]): { repo: string | null; runs: LedgerRun[] } {
   return { repo: wanted, runs };
 }
 
-function writeRuns(runs: LedgerRun[]): { files: number; added: number } {
+/** Write each line to its day file. A copy of it in another day file goes, so it is not counted twice. */
+function writeRuns(listed: LedgerRun[]): { files: number; added: number } {
   mkdirSync(LEDGER, { recursive: true });
+  const once = new Map<string, LedgerRun>(); // one input can list the same attempt two times
+  for (const r of listed) if (!once.has(r.key) || mayReplace(once.get(r.key)!, r)) once.set(r.key, r);
+  const runs = [...once.values()];
+  const dayByKey = new Map(runs.map((r) => [r.key, dayOf(r)]));
+  const held = loadLedger().filter((r) => dayByKey.has(r.key));
+  const known = new Set(held.map((r) => r.key));
+  const incoming = byDay(runs);
   let files = 0;
-  let added = 0;
-  for (const [day, incoming] of byDay(runs)) {
+  for (const day of new Set([...incoming.keys(), ...held.map(dayOf)])) {
     // byDay → dayOf already refuses a non-date; checked again here because this line builds a path.
     if (!/^\d{4}-\d{2}-\d{2}$/.test(day)) throw new Error(`ci-ledger: refusing day file name "${day}"`);
     const path = join(LEDGER, `${day}.jsonl`);
     const existing = existsSync(path) ? parseDay(readFileSync(path, "utf-8"), `${day}.jsonl`) : [];
-    const known = new Set(existing.map((r) => r.key));
-    added += incoming.filter((r) => !known.has(r.key)).length;
-    const next = formatDay(mergeDay(existing, incoming));
+    const next = formatDay(mergeDay(existing.filter((r) => (dayByKey.get(r.key) ?? day) === day), incoming.get(day) ?? []));
     if (!existsSync(path) || readFileSync(path, "utf-8") !== next) {
       writeFileSync(path, next);
       files += 1;
     }
   }
-  return { files, added };
+  return { files, added: runs.filter((r) => !known.has(r.key)).length };
 }
 
 function sinceDate(value: string | undefined): string {
@@ -340,25 +351,35 @@ async function pull(): Promise<void> {
 /**
  * Import saved responses: `runs.json` (a runs list) and `jobs-<runId>.json` (a jobs list) per run.
  * For an earlier attempt, save it in the list too, with its jobs in `jobs-<runId>-<attempt>.json`.
+ * An attempt with no jobs file is kept as a gap. One that only a later attempt proves is named.
  */
 function importDir(dir: string): void {
   const runs = parseRuns(JSON.parse(readFileSync(join(dir, "runs.json"), "utf-8")) as unknown);
-  const out: LedgerRun[] = [];
-  let missing = 0;
+  const ledger = loadLedger();
   const repo = flag("--repo");
-  for (const r of runs) {
+  const read = runs.map((listed) => {
+    const r = repo ? { ...listed, html_url: runUrl(repo, listed) } : listed;
     const latest = !runs.some((other) => other.id === r.id && other.run_attempt > r.run_attempt);
     const p = [`jobs-${r.id}-${r.run_attempt}.json`, ...(latest ? [`jobs-${r.id}.json`] : [])].map((f) => join(dir, f)).find((f) => existsSync(f));
-    if (!p) {
-      missing += 1;
-      continue;
-    }
+    if (!p) return unreadRun(r, r.run_attempt, true);
     const body = JSON.parse(readFileSync(p, "utf-8")) as unknown;
-    out.push(normaliseRun(repo ? { ...r, html_url: runUrl(repo, r) } : r, parseJobs(body), jobsTotal(body)));
-  }
+    const jobs = parseJobs(body);
+    const line = normaliseRun(r, jobs, jobsTotal(body));
+    // Every job started before this attempt did: the file is of an earlier attempt.
+    return jobs.length > 0 && line.carriedJobs === jobs.length ? unreadRun(r, r.run_attempt, true) : line;
+  });
+  const lost = lostAttempts(read, [...read, ...ledger.filter((r) => !r.unread)]);
+  const held = new Map(ledger.map((r) => [r.key, r]));
+  const out = read.filter((r) => !held.has(r.key) || mayReplace(held.get(r.key)!, r));
   const w = writeRuns(out);
-  for (const gap of coverageGaps(out)) console.error(`ci-ledger import: ${gap}`);
-  console.log(`ci-ledger import: ${out.length} runs (${missing} skipped: no jobs file); ${w.added} lines added in ${w.files} day files.`);
+  for (const gap of coverageGaps(out, [...ledger, ...out])) console.error(`ci-ledger import: ${gap}`);
+  const unread = read.filter((r) => r.unread).length;
+  console.log(`ci-ledger import: ${read.length - unread} runs (${unread} with no jobs file); ${w.added} lines added in ${w.files} day files.`);
+  const partial = read.filter((r) => r.jobsTotal !== undefined).map((r) => r.key);
+  const gone = [...read.filter((r) => r.unread), ...lost].map((r) => r.key);
+  if (partial.length) console.error(`ci-ledger import: INCOMPLETE. The jobs files hold only part of the jobs of ${partial.join(", ")} (run:attempt).`);
+  if (gone.length) console.error(`ci-ledger import: INCOMPLETE. No jobs file of its own, or no entry in runs.json: ${gone.join(", ")} (run:attempt). Each is a gap unless the ledger already holds its jobs. Save the files and import again.`);
+  if (partial.length || gone.length) process.exitCode = 3;
 }
 
 function report(): void {

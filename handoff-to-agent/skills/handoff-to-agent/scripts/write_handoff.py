@@ -3,20 +3,29 @@
 
 Stdlib only. Prints HANDOFF_FILE=<path> and HANDOFF_SHA256=<hash> on success when writing.
 Handoffs are private (folders 0700, files 0600), and each run writes a new file.
+Nothing is written if another user could change a parent folder, or if ~/.local or ~/.local/share is a symlink.
 """
 
 from __future__ import annotations
 
 import argparse
+import errno
 import hashlib
 import json
 import os
 import re
 import secrets
+import stat
 import subprocess
 import sys
 from datetime import datetime, timezone
 from pathlib import Path
+
+try:
+    import grp
+    import pwd
+except ImportError:  # Windows
+    grp = pwd = None
 
 TARGETS = {
     "cursor": "agent",
@@ -98,42 +107,149 @@ def git_snapshot(cwd: Path) -> dict:
     }
 
 
-def private_dir(path: Path) -> Path:
-    """Make a folder that only this user can open, or close one that exists. Never follow a symlink."""
-    if path.is_symlink():
-        raise SystemExit(f"{path} is a symlink. Handoffs are private, so it is not followed. Move it away, then try again.")
-    path.mkdir(mode=0o700, exist_ok=True)
-    info = path.lstat()
-    if hasattr(os, "geteuid") and info.st_uid != os.geteuid():
+def check_owner(path: Path, info: os.stat_result, *trusted: int) -> None:
+    if info.st_uid not in trusted:
         raise SystemExit(f"{path} belongs to another user. Nothing was written.")
+
+
+def check_parent(path: Path, info: os.stat_result) -> None:
+    """Stop if another user can replace what is in this folder. Never change its mode: it can be shared."""
+    if info.st_mode & 0o022 or info.st_uid != hidden_root():
+        check_owner(path, info, 0, os.geteuid())
+    if info.st_mode & stat.S_ISVTX:
+        return  # as in /tmp: other users can add names, but cannot replace ours
+    if info.st_mode & stat.S_IWOTH or (info.st_mode & stat.S_IWGRP and not own_group(path, info)):
+        raise SystemExit(
+            f"Other users could write to {path}, so handoffs there are not private. Nothing was written. "
+            "If only you use this folder, run chmod go-w on it, then try again."
+        )
+
+
+def hidden_root() -> int | None:
+    """The uid that folders of root show in a sandbox that does not map root, or None if root is mapped.
+    Other users that are not mapped show the same uid, so the caller must also check the mode."""
+    try:
+        if any(line.split()[0] == "0" for line in Path("/proc/self/uid_map").read_text().splitlines()):
+            return None
+        return int(Path("/proc/sys/kernel/overflowuid").read_text())
+    except OSError:  # not Linux
+        return None
+
+
+def own_group(path: Path, info: os.stat_result) -> bool:
+    """Many Linux systems give each user a group of the same name, and make folders that it can write.
+    Return True only if the checks find no other user who can write through the group bits."""
+    try:
+        os.getxattr(path, "system.posix_acl_access")
+        return False  # with an ACL, the group bits also stand for other users
+    except AttributeError:  # not Linux
+        return False
+    except OSError as error:
+        if error.errno != errno.ENODATA:  # ENODATA: there is no ACL
+            return False
+    try:
+        user, group = pwd.getpwuid(info.st_uid).pw_name, grp.getgrgid(info.st_gid)
+    except KeyError:
+        return False
+    members = {*group.gr_mem, *(entry.pw_name for entry in pwd.getpwall() if entry.pw_gid == info.st_gid)}
+    return group.gr_name == user and members <= {user}
+
+
+def trusted_home() -> Path:
+    """Return the home folder with no symlinks in its path. Check each folder from the top, so that
+    a folder is safe from other users before the names in it are used."""
+    home = Path.home().absolute()
+    if pwd is None:
+        return home.resolve()
+    here = Path("/")
+    check_parent(here, here.lstat())
+    names, links = list(home.parts[1:]), 0
+    while names:
+        name = names.pop(0)
+        if name == "..":
+            here = here.parent
+            continue
+        path = here / name
+        try:
+            info = path.lstat()
+        except OSError as error:
+            raise SystemExit(f"The home folder cannot be used: {error}")
+        if stat.S_ISLNK(info.st_mode):
+            # A link above the home folder is normal, for example /var on macOS. Its owner chooses the target.
+            check_owner(path, info, 0, os.geteuid())
+            links += 1
+            if links > 40:
+                raise SystemExit(f"The home folder has too many symlinks in its path: {home}")
+            target = Path(os.readlink(path))
+            here = Path("/") if target.is_absolute() else here
+            names = [part for part in target.parts if part != "/"] + names
+            continue
+        check_parent(path, info)
+        here = path
+    return here
+
+
+def name_in(folder: int | None, path: Path) -> Path | str:
+    """The name to use with dir_fd=folder. Windows has no folder descriptors, so there it is the full path."""
+    return path if folder is None else path.name
+
+
+def open_folder(parent: int | None, path: Path, private: bool) -> int | None:
+    """Make a folder, or use the one that exists, and hold it open. Never follow a symlink.
+    A private folder is closed to other users. Another folder is only checked."""
+    name = name_in(parent, path)
+    try:
+        os.mkdir(name, 0o700, dir_fd=parent)
+    except FileExistsError:
+        pass
+    if stat.S_ISLNK(os.stat(name, dir_fd=parent, follow_symlinks=False).st_mode):
+        raise SystemExit(f"{path} is a symlink. Handoffs are private, so it is not followed. Move it away, then try again.")
+    if pwd is None:
+        return None
+    folder = os.open(name, os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW, dir_fd=parent)
+    info = os.fstat(folder)
+    if not private:
+        check_parent(path, info)
+        return folder
+    check_owner(path, info, os.geteuid())
     if info.st_mode & 0o077:
-        path.chmod(0o700)
-    return path
+        os.fchmod(folder, 0o700)
+    return folder
 
 
-def handoffs_root() -> Path:
-    share = Path.home() / ".local" / "share"
-    share.mkdir(parents=True, exist_ok=True)
-    return private_dir(share / "handoffs")
+def handoffs_folder(*names: str) -> tuple[Path, int | None]:
+    """Return ~/.local/share/handoffs, or a folder in it, and its descriptor. Make files through the
+    descriptor: it stays on the checked folder if a name in the path changes. It is open until the program ends."""
+    path = trusted_home()
+    folder = None if pwd is None else os.open(path, os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW)
+    for name in (".local", "share", "handoffs", *names):
+        path = path / name
+        folder = open_folder(folder, path, private=name not in (".local", "share"))
+    return path, folder
 
 
-def handoff_dir(cwd: Path, slug: str) -> Path:
+def handoff_dir(cwd: Path, slug: str) -> tuple[Path, int | None]:
     # Two repositories can have the same folder name, so the name also has a hash of the full path.
     identity = hashlib.sha256(str(git_root(cwd) or cwd).encode()).hexdigest()[:8]
-    return private_dir(handoffs_root() / f"{slug}-{identity}")
+    return handoffs_folder(f"{slug}-{identity}")
 
 
-def write_new(path: Path, body: str) -> str:
-    """Write a file that does not exist yet, readable by this user only. Return its SHA-256."""
+def create_file(path: Path, folder: int | None) -> int:
+    """Open a file that does not exist yet, readable by this user only."""
+    return os.open(name_in(folder, path), os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600, dir_fd=folder)
+
+
+def write_new(path: Path, folder: int | None, body: str) -> str:
+    """Write a new file in the open folder. Return its SHA-256."""
     data = body.encode("utf-8")
-    fd = os.open(path, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
+    fd = create_file(path, folder)
     try:
         with os.fdopen(fd, "wb") as out:
             out.write(data)
             out.flush()
             os.fsync(out.fileno())  # the draft is removed after this, so the file must be on the disk
     except BaseException:
-        path.unlink()
+        os.unlink(name_in(folder, path), dir_fd=folder)
         raise
     return hashlib.sha256(data).hexdigest()
 
@@ -148,13 +264,10 @@ def resolve_target(raw: str) -> tuple[str, str]:
     return canonical, TARGETS[key]
 
 
-def payload_dir() -> Path:
-    return private_dir(handoffs_root() / ".payloads")
-
-
 def new_payload() -> Path:
-    path = payload_dir() / f"{secrets.token_hex(8)}.json"
-    os.close(os.open(path, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600))
+    parent, folder = handoffs_folder(".payloads")
+    path = parent / f"{secrets.token_hex(8)}.json"
+    os.close(create_file(path, folder))
     return path
 
 
@@ -174,7 +287,7 @@ def load_payload(source: str | None) -> tuple[dict, Path | None, tuple[int, ...]
         with path.open(encoding="utf-8") as file:
             text = file.read()
             info = os.fstat(file.fileno())
-        if path.parent.resolve() == (handoffs_root() / ".payloads").resolve():
+        if path.parent.resolve() == handoffs_folder()[0] / ".payloads":
             draft, identity = path, file_identity(info)
     try:
         payload = json.loads(text)
@@ -250,7 +363,8 @@ def write_handoff(
     snap = git_snapshot(cwd)
     now = datetime.now(timezone.utc).astimezone()
     stamp = now.strftime("%Y%m%d-%H%M%S")
-    out_path = handoff_dir(cwd, snap["repo"]) / f"{stamp}-{canonical}-{secrets.token_hex(4)}.md"
+    parent, folder = handoff_dir(cwd, snap["repo"])
+    out_path = parent / f"{stamp}-{canonical}-{secrets.token_hex(4)}.md"
 
     summary = as_block(payload.get("summary"))
     decisions = as_block(payload.get("decisions"))
@@ -284,7 +398,7 @@ def write_handoff(
 
     template = template_path.read_text(encoding="utf-8")
     body = fill_template(template, values)
-    return out_path, write_new(out_path, body), paste
+    return out_path, write_new(out_path, folder, body), paste
 
 
 def default_template() -> Path:

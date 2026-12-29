@@ -3,6 +3,7 @@ import hashlib
 import json
 import os
 import re
+import struct
 import subprocess
 import sys
 import tempfile
@@ -24,10 +25,28 @@ sys.argv = sys.argv[1:]
 runpy.run_path(sys.argv[0], run_name="__main__")
 """
 
+# Runs write_handoff.py as user "me" with a group "me", which each test then changes.
+OWN_GROUP = """
+import errno, grp, os, pwd, runpy, sys
+uid, gid, members = os.geteuid(), os.getegid(), []
+users = [pwd.struct_passwd(("me", "x", uid, gid, "", "/", "sh"))]
+other = pwd.struct_passwd(("other", "x", uid + 1, gid, "", "/", "sh"))
+pwd.getpwuid, pwd.getpwall = lambda _: users[0], lambda: users
+grp.getgrgid = lambda _: grp.struct_group(("me", "x", gid, members))
+def broken(*_, **__):
+    raise OSError(errno.EIO, "broken")
+{change}
+sys.argv = sys.argv[1:]
+runpy.run_path(sys.argv[0], run_name="__main__")
+"""
+# Runs a command as a user that is not root, where root is not mapped and /mnt belongs to that user.
+SANDBOX = ["unshare", "-Urm", "sh", "-c", 'mount -t tmpfs -o mode=755 tmpfs /mnt && exec unshare -U --map-user=12345 "$@"', "-"]
+
 
 @unittest.skipIf(os.name == "nt", "POSIX file modes")
 class HandoffTest(unittest.TestCase):
     def setUp(self):
+        self.addCleanup(os.umask, os.umask(0o022))  # each test sets the folder modes that it needs
         tmp = tempfile.TemporaryDirectory()
         self.addCleanup(tmp.cleanup)
         self.tmp = Path(tmp.name).resolve()
@@ -151,6 +170,164 @@ class HandoffTest(unittest.TestCase):
         mine.write_text('{"summary": "ok"}')
         self.assertEqual(self.write(mine).returncode, 0)
         self.assertTrue(mine.exists(), "a payload file that the script did not make is not its to delete")
+
+    def snapshot(self, *folders):
+        """Every path in these folders, with its mode, owner and group."""
+        return {path: (info.st_mode, info.st_uid, info.st_gid)
+                for folder in folders for path in (folder, *folder.rglob("*")) for info in [path.lstat()]}
+
+    def assert_refused(self, *watched, says, code=None):
+        """Neither command writes or changes anything in these folders, and both name the cause."""
+        payload = self.tmp / "refused.json"
+        payload.write_text('{"summary": "private text"}')
+        before = self.snapshot(*watched)
+        for command in (["--new-payload"], ["--target", "codex", "--cwd", str(self.tmp), "--payload", str(payload)]):
+            run = subprocess.run([sys.executable, *(["-c", code] if code else []), str(SCRIPTS / "write_handoff.py"), *command],
+                                 env=self.env, text=True, capture_output=True)
+            self.assertNotEqual(run.returncode, 0, f"{command[0]} was not refused")
+            self.assertIn(says, run.stderr)
+            self.assertNotIn("Traceback", run.stderr)
+            self.assertEqual(self.snapshot(*watched), before)
+
+    def test_a_link_in_a_parent_folder_is_refused_and_nothing_is_made_outside(self):
+        outside = self.tmp / "outside"
+        outside.mkdir(mode=0o755)
+        for name in (".local/share", ".local"):
+            with self.subTest(name):
+                home = self.tmp / f"home-{Path(name).name}"
+                link = home / name
+                link.parent.mkdir(parents=True)
+                link.symlink_to(outside)
+                self.env["HOME"] = str(home)
+                self.assert_refused(home, outside, says=f"{link} is a symlink")
+
+    def test_a_parent_that_others_can_write_is_refused_and_keeps_its_mode(self):
+        self.root.parent.mkdir(parents=True)
+        for folder in (self.root.parent, self.home / ".local", self.home, self.tmp):
+            with self.subTest(folder=folder.name):
+                old = self.mode(folder)
+                folder.chmod(0o777)
+                self.assert_refused(self.home, says=f"Other users could write to {folder}")
+                self.assertEqual(self.mode(folder), 0o777)
+                folder.chmod(old)
+
+    @unittest.skipUnless(hasattr(os, "geteuid") and os.geteuid() == 0, "only root can give a file to another user")
+    def test_a_parent_or_a_home_link_of_another_user_is_refused(self):
+        share = self.root.parent
+        share.mkdir(parents=True)
+        with self.subTest("owner"):
+            for uid in (12345, 65534):  # 65534 is the overflow uid, which is not trusted where root is mapped
+                os.chown(share, uid, -1)
+                self.assert_refused(self.home, says=f"{share} belongs to another user")
+            os.chown(share, 0, -1)
+        with self.subTest("group"):
+            os.chown(share, -1, 12345)
+            share.chmod(0o775)
+            self.assert_refused(self.home, says=f"Other users could write to {share}")
+            share.chmod(0o755)
+        with self.subTest("link"):
+            link = self.tmp / "link"
+            link.symlink_to(self.home)
+            os.chown(link, 12345, -1, follow_symlinks=False)
+            self.env["HOME"] = str(link)
+            self.assert_refused(self.home, says=f"{link} belongs to another user")
+
+    def test_a_trusted_home_still_works(self):
+        """A linked home (macOS has /var -> private/var), and a sticky shared parent."""
+        shared = self.tmp / "shared"
+        shared.mkdir()
+        shared.chmod(0o1777)
+        self.home = self.home.rename(shared / "home")
+        (self.tmp / "var").symlink_to("shared/../shared")
+        self.env["HOME"] = str(self.tmp / "var/home")
+        self.root = self.home / ".local/share/handoffs"
+        self.root.parent.mkdir(parents=True)
+        before = self.mode(self.root.parent)
+        payload = self.new_payload()
+        payload.write_text('{"summary": "trusted"}')
+        run = self.write(payload)
+        self.assertEqual(run.returncode, 0, run.stderr)
+        self.assertFalse(payload.exists())
+        self.assertIn("trusted", next(self.root.glob("*/*.md")).read_text())
+        self.assertEqual(self.mode(self.root), 0o700)
+        self.assertEqual(self.mode(self.root.parent), before)
+
+    def group_writable_share(self):
+        share = self.root.parent
+        share.mkdir(parents=True)
+        os.chown(share, -1, os.getegid())
+        share.chmod(0o775)  # the usual mode when the umask is 002
+        return share
+
+    def test_a_group_that_can_write_must_have_no_other_user(self):
+        share = self.group_writable_share()
+        for change in ("members.append('other')", "users.append(other)", "del os.getxattr", "os.getxattr = broken"):
+            with self.subTest(change):
+                if change == "del os.getxattr" and not hasattr(os, "getxattr"):
+                    change = ""  # macOS is already such a system
+                self.assert_refused(self.home, says=f"Other users could write to {share}", code=OWN_GROUP.format(change=change))
+        if hasattr(os, "getxattr"):
+            run = subprocess.run([sys.executable, "-c", OWN_GROUP.format(change="members.append('me')"),
+                                  str(SCRIPTS / "write_handoff.py"), "--new-payload"], env=self.env, text=True, capture_output=True)
+            self.assertEqual(run.returncode, 0, run.stderr)
+            self.assertEqual(self.mode(share), 0o775)
+
+    @unittest.skipUnless(hasattr(os, "setxattr"), "needs POSIX ACLs")
+    def test_an_acl_that_lets_another_user_write_is_refused(self):
+        share = self.group_writable_share()
+        # Tag, permissions and id: owner rwx, user 12345 rwx, group r-x, mask rwx, others r-x.
+        entries = ((1, 7, -1), (2, 7, 12345), (4, 5, -1), (16, 7, -1), (32, 5, -1))
+        acl = struct.pack("<I", 2) + b"".join(struct.pack("<HHi", *entry) for entry in entries)
+        try:
+            os.setxattr(share, "system.posix_acl_access", acl)
+        except OSError as error:
+            self.skipTest(f"no POSIX ACLs here: {error}")
+        self.assertEqual(self.mode(share), 0o775)
+        self.assert_refused(self.home, says=f"Other users could write to {share}", code=OWN_GROUP.format(change=""))
+
+    def test_a_sandbox_that_does_not_map_root(self):
+        """There, the folders of root show the overflow uid. /tmp does too, but all users can write to it."""
+        user = {"user": 12345, "group": 12345, "extra_groups": []} if os.geteuid() == 0 else {}
+
+        def run(*command, home="/"):
+            return subprocess.run(command, cwd="/", env={**self.env, "HOME": home}, text=True, capture_output=True, **user)
+
+        script = [sys.executable, "-c", (SCRIPTS / "write_handoff.py").read_text(), "--new-payload"]
+        plain = ["unshare", "-U", "--map-current-user"]
+        try:
+            works = all(run(*prefix, sys.executable, "-c", "").returncode == 0 for prefix in (plain, SANDBOX))
+        except FileNotFoundError:
+            works = False
+        if not works or Path("/tmp").stat().st_uid != 0:
+            self.skipTest("no user namespaces here")
+        good = run(*SANDBOX, *script, home="/mnt")
+        self.assertEqual(good.returncode, 0, good.stderr)
+        self.assertIn("PAYLOAD_FILE=/mnt/.local/share/handoffs/", good.stdout)
+        bad = run(*plain, *script, home="/tmp/none")
+        self.assertNotEqual(bad.returncode, 0)
+        self.assertIn("/tmp belongs to another user", bad.stderr)
+
+    def test_a_folder_swapped_after_the_check_gets_no_file(self):
+        mine = self.tmp / "mine.json"
+        mine.write_text('{"summary": "private text"}')
+        path, _ = self.finish(self.start(self.tmp, "first"))
+        self.new_payload()
+        share, moved, outside = self.root.parent, self.home / "moved", self.tmp / "outside"
+        for name in (path.parent.name, ".payloads"):
+            (outside / "handoffs" / name).mkdir(parents=True)
+        # The random name is made after the folder is checked and before the file is made.
+        swap = f"import os, runpy, secrets, sys\nreal = secrets.token_hex\ndef swap(n):\n" \
+               f"    if not os.path.exists({str(moved)!r}):\n" \
+               f"        os.rename({str(share)!r}, {str(moved)!r}); os.symlink({str(outside)!r}, {str(share)!r})\n" \
+               f"    return real(n)\nsecrets.token_hex = swap\n" \
+               f"sys.argv = sys.argv[1:]\nrunpy.run_path(sys.argv[0], run_name='__main__')"
+        for more in ([], ["--new-payload"]):
+            with self.subTest(more):
+                self.write(mine, *more, code=swap)
+                self.assertTrue(share.is_symlink(), "the swap did not run")
+                self.assertEqual([p for p in outside.rglob("*") if p.is_file()], [])
+                share.unlink()
+                moved.rename(share)
 
     def test_launch_sends_the_path_only_and_refuses_a_changed_file(self):
         bin_dir = self.tmp / "bin"

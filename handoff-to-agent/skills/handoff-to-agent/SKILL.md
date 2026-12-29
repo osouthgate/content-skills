@@ -129,6 +129,10 @@ Only this user can open it. Each run writes a new file and never changes an olde
 
 If write fails, stop and surface the error. Never modify project code.
 
+The script refuses `~/.local` or `~/.local/share` if it is a symlink. It also refuses a parent
+folder that another user owns or could write to. Tell the user which folder it names. Do not change that
+folder, and do not write the handoff to another place, unless the user agrees.
+
 ---
 
 ## Step 3 — Print paste-ready prompt

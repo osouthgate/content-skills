@@ -77,6 +77,7 @@ The script also accepts `OPENAI_API_KEY`, `OPENAI_KEY`, `OPENAI_API_TOKEN`, or `
 
 - Use `--captions-only` for long videos when the user wants the fast/simple path.
 - OpenAI is the default summarizer. Use `--summarizer ollama` only when the user explicitly wants local Ollama.
+- With `--summarizer ollama`, the transcript goes to a model on this machine only. If `--ollama-host` or `OLLAMA_HOST` is another machine, the script stops before any work. An Ollama cloud model runs at ollama.com, also when Ollama is on this machine: `auto` skips these models, and the script makes no summary with one that you name. `--allow-remote-ollama` permits another machine and cloud models, and the script prints where the transcript goes: use it only when the user asks for that. Redirects are never followed.
 - The script self-installs missing Python packages with `pip install --upgrade`: `youtube-transcript-api`, `yt-dlp`, `openai`, `requests`, and `imageio-ffmpeg`.
 - For large transcripts, OpenAI summaries are chunked automatically.
 
@@ -115,6 +116,6 @@ Options:
 - `--settle 2` needs a change to hold still for 2 seconds, which gives fewer frames from animation. The default is 1.
 - `--tolerance 0.02` merges more near-repeats, such as fade frames. The default is 0.01 (1% of the picture).
 - `--max-gap 30` takes a frame at least every 30 seconds, for demos that change slowly.
-- `--describe ollama --ollama-model gemma4` has a local vision model write a first draft into each frame, for a user who wants nothing sent to a cloud model. Treat the draft as unchecked: do steps 3 and 4 on it all the same. The frames go to a model on this machine only. `--allow-remote-ollama` permits another machine in `--ollama-host`: use it only when the user asks for that.
+- `--describe ollama --ollama-model gemma4` has a local vision model write a first draft into each frame, for a user who wants nothing sent to a cloud model. Treat the draft as unchecked: do steps 3 and 4 on it all the same. The frames go to a model on this machine only. `--allow-remote-ollama` permits another machine in `--ollama-host`: use it only when the user asks for that. Ollama cloud models are always refused.
 - Do not use OCR (for example Tesseract) as the notes. Raw OCR of real slides has been found unusable.
 

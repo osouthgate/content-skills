@@ -115,7 +115,8 @@ class VideoFramesTest(unittest.TestCase):
 
         with mock.patch.object(frames, "grab", fail_on_third), self.assertRaisesRegex(RuntimeError, "injected"):
             frames.main([str(self.video), "--output-dir", str(out)])
-        with mock.patch.object(frames, "draft", side_effect=RuntimeError("no model")), self.assertRaisesRegex(RuntimeError, "no model"):
+        with mock.patch.object(frames, "resolve_ollama_model", return_value="gemma4"), \
+                mock.patch.object(frames, "draft", side_effect=RuntimeError("no model")), self.assertRaisesRegex(RuntimeError, "no model"):
             frames.main([str(self.video), "--output-dir", str(out), "--describe", "ollama"])
         self.assertEqual(self.files(out), before)
         self.assertEqual(sorted(out.iterdir()), listed, "a failed run leaves nothing behind")
@@ -134,6 +135,11 @@ class VideoFramesTest(unittest.TestCase):
         got = []
 
         class Model(http.server.BaseHTTPRequestHandler):
+            def do_GET(self):
+                self.send_response(200)
+                self.end_headers()
+                self.wfile.write(b'{"models": [{"name": "gemma4:latest"}, {"name": "alias:latest", "remote_host": "https://ollama.com:443"}]}')
+
             def do_POST(self):
                 self.rfile.read(int(self.headers["Content-Length"]))
                 got.append(self.path)
@@ -163,11 +169,18 @@ class VideoFramesTest(unittest.TestCase):
         with self.assertRaisesRegex(Exception, "redirect"):
             describe(local + "/moved")
         self.assertEqual(got, ["/api/generate", "/moved/api/generate"])
-        for host in ("http://models.example", "http://127.0.0.1@models.example", "http://models.example\\@127.0.0.1", "file://127.0.0.1/x"):
+        # A cloud model on this machine sends the frames to ollama.com. The flag permits another machine, not that.
+        for model in ("alias", "gemma4:31b-cloud"):
+            for flag in ([], ["--allow-remote-ollama"]):
+                with self.subTest(model=model, flag=flag), self.assertRaisesRegex(SystemExit, "ollama.com"):
+                    describe(local, "--ollama-model", model, *flag)
+        self.assertEqual(got, ["/api/generate", "/moved/api/generate"])
+        for host in ("http://models.example", "http://[evil", "http://127.0.0.1@models.example", "http://models.example\\@127.0.0.1", "file://127.0.0.1/x"):
             with self.subTest(host=host), mock.patch.object(frames, "draft", side_effect=AssertionError("contacted")), \
                     mock.patch("sys.stderr"), self.assertRaises(SystemExit):
                 describe(host)
-        with mock.patch.object(frames, "draft", return_value="A remote draft."):
+        with mock.patch.object(frames, "draft", return_value="A remote draft."), \
+                mock.patch.object(frames, "resolve_ollama_model", return_value="gemma4"):
             self.assertIn("A remote draft.", describe("http://models.example", "--allow-remote-ollama"))
 
     def test_floor_adds_a_frame_in_a_long_still_stretch(self):
