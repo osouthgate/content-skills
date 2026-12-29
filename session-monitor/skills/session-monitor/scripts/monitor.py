@@ -79,8 +79,7 @@ def discover_codex(root, days, now=None):
     return [path for _, path in found], stats
 
 
-def checked(path, directory=False):
-    info = path.lstat()
+def verify(info, directory=False):
     if stat.S_ISLNK(info.st_mode) or info.st_uid != os.getuid():
         raise ValueError("symlink or non-owned path refused")
     if directory != stat.S_ISDIR(info.st_mode) or (not directory and not stat.S_ISREG(info.st_mode)):
@@ -88,7 +87,18 @@ def checked(path, directory=False):
     return info
 
 
-def private_root(root, create=False):
+def checked(path):
+    return verify(path.lstat())
+
+
+def own(info):
+    """A file the monitor writes. A second hard link would make it someone else's file too."""
+    if verify(info).st_nlink != 1:
+        raise ValueError("monitor file with a second hard link refused")
+    return info
+
+
+def private_root(root, create=False, any_mode=False):
     if not root.exists():
         if not create:
             raise ValueError("monitor state directory does not exist")
@@ -97,17 +107,19 @@ def private_root(root, create=False):
         with marker.open("x") as out:
             out.write(MARKER)
         marker.chmod(0o600)
-    checked(root, True)
+    info = verify(root.lstat(), directory=True)
     marker = root / ".session-monitor-owner"
-    checked(marker)
+    own(marker.lstat())
     if marker.read_text() != MARKER:
         raise ValueError("directory is not monitor-owned")
+    if info.st_mode & 0o077 and not any_mode:
+        raise ValueError("monitor state directory is open to other users; inspect the tighten-permissions repair plan")
 
 
 def atomic(root, name, value):
     target = root / name
     if target.exists() or target.is_symlink():
-        checked(target)
+        own(target.lstat())
     fd, temporary = tempfile.mkstemp(prefix=".write-", dir=root)
     try:
         with os.fdopen(fd, "w") as out:
@@ -124,7 +136,7 @@ def lock(root):
     path = root / "lock"
     fd = os.open(path, os.O_CREAT | os.O_RDWR | os.O_NOFOLLOW, 0o600)
     try:
-        checked(path)
+        own(os.fstat(fd))
         try:
             fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
         except BlockingIOError:
@@ -138,8 +150,7 @@ def state_read(root):
     path = root / "state.json"
     if not path.exists():
         return {"v": VERSION, "sources": {}}
-    checked(path)
-    if path.stat().st_size > 1 << 20:
+    if own(path.lstat()).st_size > 1 << 20:
         raise ValueError("checkpoint too large; inspect repair plan")
     try:
         value = json.loads(path.read_text())
@@ -328,44 +339,59 @@ class Scan:
 
 
 def repair(root, action, apply=False, expect=None):
-    private_root(root)
+    # Only the permission repair may start from a folder that others can reach.
+    private_root(root, any_mode=action == "tighten-permissions")
     names = ("state.json", "latest.json", ".session-monitor-owner")
-    for name in names:
-        path = root / name
-        if path.exists() or path.is_symlink():
-            checked(path)
-    def fingerprint():
-        value = hashlib.sha256((str(root.absolute()) + action).encode())
-        for name in names:
-            path = root / name
-            if path.exists() or path.is_symlink():
-                info = checked(path)
+    with contextlib.ExitStack() as opened:
+        def hold(name, folder=None):
+            """Open and check once, then act on the descriptor: a path swapped later is not followed."""
+            flags = os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK | (0 if folder is not None else os.O_DIRECTORY)
+            try:
+                fd = os.open(name, flags, dir_fd=folder)
+            except OSError:
+                raise ValueError("symlink or unreadable monitor path refused") from None
+            opened.callback(os.close, fd)
+            info = os.fstat(fd)
+            if folder is None:
+                verify(info, directory=True)
+            else:
+                own(info)
+            return fd
+        folder = hold(root)
+        def existing(wanted):
+            present = os.listdir(folder)
+            return {name: hold(name, folder) for name in wanted if name in present}
+        def fingerprint(files):
+            value = hashlib.sha256((str(root.absolute()) + action).encode())
+            for name, fd in files.items():
+                info = os.fstat(fd)
                 if info.st_size > 1 << 20:
                     raise ValueError("monitor file too large for repair")
-                value.update(name.encode() + str((info.st_ino, info.st_mode, info.st_size)).encode() + path.read_bytes())
-        return value.hexdigest()
-    guard = fingerprint()
-    plan = {"action": action, "applied": False, "expect": guard,
-            "scope": "monitor-owned checkpoint and fixed output files only"}
-    if not apply:
+                value.update(name.encode() + str((info.st_ino, info.st_mode, info.st_size)).encode() + os.pread(fd, 1 << 20, 0))
+            return value.hexdigest()
+        plan = {"action": action, "applied": False, "expect": fingerprint(existing(names)),
+                "scope": "monitor-owned checkpoint and fixed output files only"}
+        if not apply:
+            return plan
+        with lock(root):
+            files = existing(names)
+            if not expect or fingerprint(files) != expect:
+                raise ValueError("repair plan stale or missing; use the current plan expect hash")
+            if action == "reset-checkpoint":
+                source, backup = "state.json", "state.before-reset.json"
+                if backup in os.listdir(folder):
+                    raise ValueError("existing checkpoint backup must be inspected first")
+                if source not in files:
+                    raise ValueError("there is no checkpoint to reset")
+                os.replace(source, backup, src_dir_fd=folder, dst_dir_fd=folder)
+                os.fchmod(files[source], 0o600)
+            else:
+                files.update(existing(("lock",)))
+                os.fchmod(folder, 0o700)
+                for fd in files.values():
+                    os.fchmod(fd, 0o600)
+            plan["applied"] = True
         return plan
-    with lock(root):
-        if not expect or fingerprint() != expect:
-            raise ValueError("repair plan stale or missing; use the current plan expect hash")
-        if action == "reset-checkpoint":
-            source, backup = root / "state.json", root / "state.before-reset.json"
-            if backup.exists() or backup.is_symlink():
-                raise ValueError("existing checkpoint backup must be inspected first")
-            checked(source)
-            os.replace(source, backup)
-            backup.chmod(0o600)
-        else:
-            root.chmod(0o700)
-            for name in (*names, "lock"):
-                if (root / name).exists():
-                    (root / name).chmod(0o600)
-        plan["applied"] = True
-    return plan
 
 
 def main(argv=None):

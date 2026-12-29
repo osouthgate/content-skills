@@ -28,7 +28,13 @@
  * The repository comes from `--repo`, else GITHUB_REPOSITORY, else the
  * `origin` remote's URL. It asks for one day at a time, because the runs API
  * returns at most 1,000 runs for one filtered query; a day at that cap is
- * reported as incomplete, not hidden.
+ * reported as incomplete, not hidden. It also lists the 30 days before
+ * `--since`, because GitHub lets a run be rerun for that long, and keeps only
+ * the runs there that ran again inside the window. Every attempt of a rerun is
+ * its own line and holds only the jobs that ran in it.
+ *
+ * One ledger can hold several repositories. `report` and `compare` then need
+ * `--repo`, so the costs of two repositories are never added together.
  *
  * A pull merges by run key, so it is safe to repeat. Whether the day files
  * (<ledger dir>/<YYYY-MM-DD>.jsonl) are committed is the repository owner's
@@ -42,7 +48,9 @@ import {
   type CompareOptions,
   type PullState,
   CompareError,
+  comparedRuns,
   compareSamples,
+  pullScopeProblem,
   renderComparison,
   selectSamples,
   settledProblem,
@@ -52,14 +60,20 @@ import {
   type RawJob,
   type RawRun,
   byDay,
+  coverageGaps,
   formatDay,
+  jobsTotal,
+  isPartial,
+  mayRepeatJobs,
   mergeDay,
   normaliseRun,
   parseDay,
   parseJobs,
   parseRuns,
   renderReport,
+  repoOf,
   runKey,
+  unreadRun,
 } from "./ledger-lib.ts";
 
 const args = process.argv.slice(2);
@@ -117,6 +131,19 @@ function loadLedger(): LedgerRun[] {
   return out;
 }
 
+/** The lines of one repository. Refuses to mix two, because their costs would be added together. */
+function oneRepo(all: LedgerRun[]): { repo: string | null; runs: LedgerRun[] } {
+  const names = [...new Set(all.map((r) => repoOf(r) ?? "not named"))].sort();
+  const wanted = flag("--repo")?.toLowerCase();
+  if (!wanted || (names.length === 1 && names[0] === "not named")) {
+    if (names.length > 1) throw new Error(`this ledger holds runs of ${names.length} repositories (${names.join(", ")}): pass --repo owner/name to choose one`);
+    return { repo: all.length ? repoOf(all[0]!) : null, runs: all };
+  }
+  const runs = all.filter((r) => repoOf(r) === wanted);
+  if (runs.length < all.length) console.error(`ci-ledger: ${all.length - runs.length} of ${all.length} lines are not from ${wanted} and are left out.`);
+  return { repo: wanted, runs };
+}
+
 function writeRuns(runs: LedgerRun[]): { files: number; added: number } {
   mkdirSync(LEDGER, { recursive: true });
   let files = 0;
@@ -155,6 +182,14 @@ function token(): string {
   }
 }
 
+class HttpError extends Error {
+  readonly status: number;
+  constructor(status: number, message: string) {
+    super(message);
+    this.status = status;
+  }
+}
+
 async function getJson(url: string, auth: string): Promise<unknown> {
   for (let attempt = 1; ; attempt++) {
     const res = await fetch(url, {
@@ -170,7 +205,7 @@ async function getJson(url: string, auth: string): Promise<unknown> {
       await new Promise((r) => setTimeout(r, wait));
       continue;
     }
-    throw new Error(`GitHub ${res.status} for ${url}: ${(await res.text()).slice(0, 200)}`);
+    throw new HttpError(res.status, `GitHub ${res.status} for ${url}: ${(await res.text()).slice(0, 200)}`);
   }
 }
 
@@ -181,7 +216,7 @@ function readPullState(): PullState | null {
   try {
     const v = JSON.parse(readFileSync(PULL_STATE, "utf-8")) as Record<string, unknown>;
     if (typeof v.pulledAt === "string" && typeof v.since === "string") {
-      return { pulledAt: v.pulledAt, since: v.since, workflow: typeof v.workflow === "string" ? v.workflow : null };
+      return { pulledAt: v.pulledAt, since: v.since, workflow: typeof v.workflow === "string" ? v.workflow : null, repo: typeof v.repo === "string" ? v.repo : null };
     }
   } catch {
     // no record: compare will say so
@@ -210,76 +245,119 @@ function daysFrom(since: string, until: Date): string[] {
   return out;
 }
 
+/** GitHub lets a run be rerun up to 30 days after it was first created. */
+const RERUN_DAYS = 30;
+
+/** The run's link, which also names its repository in the ledger. */
+function runUrl(repo: string, run: RawRun): string {
+  return run.html_url ?? `https://github.com/${repo}/actions/runs/${run.id}`;
+}
+
 async function pull(): Promise<void> {
   const repo = repoName();
   if (!/^[A-Za-z0-9_.-]+\/[A-Za-z0-9_.-]+$/.test(repo)) throw new Error(`--repo: expected owner/name, got "${repo}"`);
   const since = sinceDate(flag("--since"));
   const workflow = flag("--workflow");
   const auth = token();
-  const known = new Set(loadLedger().map((r) => r.key));
+  // Read again a line with a gap, and a rerun's line from before attempts were split: it may repeat jobs.
+  const ledger = loadLedger();
+  const held = new Set(ledger.filter((r) => !r.unread).map((r) => r.key));
+  const known = new Set(ledger.filter((r) => !isPartial(r) && !mayRepeatJobs(r)).map((r) => r.key));
   const base = workflow
     ? `https://api.github.com/repos/${repo}/actions/workflows/${encodeURIComponent(workflow)}/runs`
     : `https://api.github.com/repos/${repo}/actions/runs`;
   const runs: RawRun[] = [];
   const capped: string[] = [];
-  for (const day of daysFrom(since, new Date())) {
+  const firstDay = new Date(Date.parse(`${since}T00:00:00Z`) - RERUN_DAYS * 86_400_000).toISOString().slice(0, 10);
+  for (const day of daysFrom(firstDay, new Date())) {
     let got = 0;
     for (let page = 1; page <= 10; page++) {
       const body = await getJson(`${base}?status=completed&created=${day}&per_page=100&page=${page}`, auth);
-      const batch = parseRuns(body);
-      runs.push(...batch);
-      got += batch.length;
-      if (batch.length < 100) break;
+      runs.push(...parseRuns(body).filter((r) => day >= since || (r.run_attempt > 1 && (r.run_started_at ?? "") >= since)));
+      const rows = (body as { workflow_runs: unknown[] }).workflow_runs.length;
+      got += rows;
+      if (rows < 100) break;
     }
     if (got >= 1000) capped.push(day);
   }
-  const fresh = runs.filter((r) => !known.has(runKey(r.id, r.run_attempt ?? 1)));
-  // One request per new run at least. Stop before reading half and leaving a gap nobody notices.
+  const fresh = runs.flatMap((r) => Array.from({ length: r.run_attempt }, (_, i) => ({ run: r, attempt: i + 1 })))
+    .filter((f) => !known.has(runKey(f.run.id, f.attempt)));
+  // One request per new attempt at least, and one more for an attempt the list does not show.
+  // Stop before reading half and leaving a gap nobody notices.
+  const needed = fresh.reduce((n, f) => n + (f.attempt < f.run.run_attempt ? 2 : 1), 0);
   const quota = await coreRemaining(auth);
-  if (quota && quota.remaining < fresh.length + 50) {
+  if (quota && quota.remaining < needed + 50) {
     throw new Error(
-      `ci-ledger pull: ${fresh.length} new runs need at least ${fresh.length} GitHub API requests, and ${quota.remaining} are left (they reset ${quota.reset}). Narrow --since, pass --workflow, or wait. Nothing was written.`,
+      `ci-ledger pull: ${fresh.length} new runs need at least ${needed} GitHub API requests, and ${quota.remaining} are left (they reset ${quota.reset}). Narrow --since, pass --workflow, or wait. Nothing was written.`,
     );
   }
   const out: LedgerRun[] = [];
-  for (const r of fresh) {
-    const jobs: RawJob[] = [];
-    for (let page = 1; page <= 10; page++) {
-      const batch = parseJobs(
-        await getJson(`https://api.github.com/repos/${repo}/actions/runs/${r.id}/attempts/${r.run_attempt ?? 1}/jobs?per_page=100&page=${page}`, auth),
-      );
-      jobs.push(...batch);
-      if (batch.length < 100) break;
+  const gone: string[] = [];
+  for (const { run, attempt } of fresh) {
+    const at = `https://api.github.com/repos/${repo}/actions/runs/${run.id}/attempts/${attempt}`;
+    let found: RawRun | undefined = attempt === run.run_attempt ? run : undefined;
+    try {
+      // The list shows only the latest attempt. Each line keeps the run's own creation time.
+      found ??= parseRuns({ workflow_runs: [await getJson(at, auth)] })[0];
+      const r = found;
+      if (!r) throw new Error(`GitHub attempt ${runKey(run.id, attempt)}: not a workflow run`);
+      const jobs: RawJob[] = [];
+      let total = 0;
+      for (let page = 1; page <= 10; page++) {
+        const body = await getJson(`${at}/jobs?per_page=100&page=${page}`, auth);
+        jobs.push(...parseJobs(body));
+        total = jobsTotal(body);
+        if ((body as { jobs: unknown[] }).jobs.length < 100) break;
+      }
+      out.push(normaliseRun({ ...r, created_at: run.created_at, html_url: runUrl(repo, r) }, jobs, total));
+    } catch (err) {
+      if (!(err instanceof HttpError && err.status === 404)) throw err;
+      const key = runKey(run.id, attempt);
+      gone.push(key);
+      // Keep the gap in the ledger, but never in place of times that were read before.
+      if (!held.has(key)) out.push(unreadRun({ ...(found ?? run), created_at: run.created_at, html_url: runUrl(repo, run) }, attempt, found !== undefined));
     }
-    out.push(normaliseRun(r, jobs));
   }
   const w = writeRuns(out);
   console.log(`ci-ledger pull: ${runs.length} completed runs since ${since}, ${fresh.length} new; ${w.added} lines added in ${w.files} day files (${LEDGER}).`);
+  const partial = out.filter((r) => r.jobsTotal !== undefined).map((r) => r.key);
+  if (partial.length) console.error(`ci-ledger pull: INCOMPLETE. Read only the first 1,000 jobs of ${partial.join(", ")}; those lines are marked.`);
+  if (gone.length) console.error(`ci-ledger pull: INCOMPLETE. GitHub did not return ${gone.join(", ")} (run:attempt); the ledger marks each as a gap, and the next pull tries again.`);
+  if (partial.length || gone.length) process.exitCode = 3;
   if (capped.length) {
     console.error(`ci-ledger pull: INCOMPLETE. GitHub returned its 1,000-run cap for ${capped.join(", ")}; pull those days per workflow (--workflow).`);
     process.exitCode = 3;
     return;
   }
-  // Only a complete pull is recorded: `compare` uses it to know the windows had settled.
-  const state: PullState = { pulledAt: new Date().toISOString().replace(/\.\d+Z$/, "Z"), since, workflow: workflow ?? null };
+  // A pull that listed every run is recorded: `compare` uses it to know the windows had settled.
+  // A gap in one run does not stop this: its line stays marked, and `compare` refuses the windows
+  // it touches, so the other windows stay usable.
+  const state: PullState = { pulledAt: new Date().toISOString().replace(/\.\d+Z$/, "Z"), since, workflow: workflow ?? null, repo: repo.toLowerCase() };
   mkdirSync(REPORT_DIR, { recursive: true });
   writeFileSync(PULL_STATE, JSON.stringify(state) + "\n");
 }
 
-/** Import saved responses: `runs.json` (a runs list) and `jobs-<runId>.json` (a jobs list) per run. */
+/**
+ * Import saved responses: `runs.json` (a runs list) and `jobs-<runId>.json` (a jobs list) per run.
+ * For an earlier attempt, save it in the list too, with its jobs in `jobs-<runId>-<attempt>.json`.
+ */
 function importDir(dir: string): void {
   const runs = parseRuns(JSON.parse(readFileSync(join(dir, "runs.json"), "utf-8")) as unknown);
   const out: LedgerRun[] = [];
   let missing = 0;
+  const repo = flag("--repo");
   for (const r of runs) {
-    const p = join(dir, `jobs-${r.id}.json`);
-    if (!existsSync(p)) {
+    const latest = !runs.some((other) => other.id === r.id && other.run_attempt > r.run_attempt);
+    const p = [`jobs-${r.id}-${r.run_attempt}.json`, ...(latest ? [`jobs-${r.id}.json`] : [])].map((f) => join(dir, f)).find((f) => existsSync(f));
+    if (!p) {
       missing += 1;
       continue;
     }
-    out.push(normaliseRun(r, parseJobs(JSON.parse(readFileSync(p, "utf-8")) as unknown)));
+    const body = JSON.parse(readFileSync(p, "utf-8")) as unknown;
+    out.push(normaliseRun(repo ? { ...r, html_url: runUrl(repo, r) } : r, parseJobs(body), jobsTotal(body)));
   }
   const w = writeRuns(out);
+  for (const gap of coverageGaps(out)) console.error(`ci-ledger import: ${gap}`);
   console.log(`ci-ledger import: ${out.length} runs (${missing} skipped: no jobs file); ${w.added} lines added in ${w.files} day files.`);
 }
 
@@ -287,7 +365,7 @@ function report(): void {
   const days = positiveInt("--days", 7);
   const top = positiveInt("--top", 15);
   const branch = flag("--branch") ?? "main";
-  const md = renderReport(loadLedger(), { days, now: new Date(), branch, top, source: `${relative(ROOT, LEDGER) || "."}/` });
+  const md = renderReport(oneRepo(loadLedger()).runs, { days, now: new Date(), branch, top, source: `${relative(ROOT, LEDGER) || "."}/` });
   mkdirSync(REPORT_DIR, { recursive: true });
   const outFlag = flag("--out");
   const out = outFlag ? resolve(ROOT, outFlag) : join(REPORT_DIR, "report.md");
@@ -322,11 +400,6 @@ function compare(): void {
   if (before.to > after.from) throw new Error("--before and --after overlap: the before window must end where the after window starts or earlier");
   const settleHours = positiveInt("--settle", 2);
   const minRuns = positiveInt("--min-runs", 5);
-  const problem = settledProblem({ state: readPullState(), before, after, now: new Date(), settleHours, assumeSettled: args.includes("--assume-settled") });
-  if (problem) {
-    console.error(`ci-ledger compare: refused: ${problem}`);
-    process.exit(2);
-  }
   const opts: CompareOptions = {
     job: flag("--job"),
     workflow: flag("--workflow"),
@@ -337,10 +410,20 @@ function compare(): void {
     before,
     after,
   };
+  const { repo, runs } = oneRepo(loadLedger());
+  const state = readPullState();
+  const assumeSettled = args.includes("--assume-settled");
+  const problem = settledProblem({ state, before, after, now: new Date(), settleHours, assumeSettled })
+    ?? (state && !assumeSettled ? pullScopeProblem(state, repo, comparedRuns(runs, opts)) : null);
+  if (problem) {
+    console.error(`ci-ledger compare: refused: ${problem}`);
+    process.exit(2);
+  }
   try {
-    const samples = selectSamples(loadLedger(), opts);
+    const samples = selectSamples(runs, opts);
     const span = (s: { firstAt: string | null; lastAt: string | null }): number => (s.firstAt && s.lastAt ? (Date.parse(s.lastAt) - Date.parse(s.firstAt)) / 86_400_000 : 0);
     const result = compareSamples(samples.before, samples.after, { before: span(samples.before), after: span(samples.after) }, minRuns);
+    result.notes.push(...coverageGaps(comparedRuns(runs, opts), runs));
     const text = renderComparison(result, opts);
     console.log(text);
     const outFlag = flag("--out");

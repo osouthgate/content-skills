@@ -36,7 +36,9 @@ folder. Below, `SKILL` means that folder. Never assume a fixed install path.
 - `scripts/selection-replay.ts` estimates how much of the suite recent merged
   PRs would run. Pass `--tests 'test/**/*.test.ts' --repo owner/name --prs 90`,
   or use `--prs-file prs.json` offline. Add `--times file.tsv` for time shares
-  or `--json` for each PR's selected tests and full-run reasons.
+  or `--json` for each PR's selected tests and full-run reasons. A skip is
+  inferred from docs-only paths unless `prs.json` has `ciSkipped` from the CI
+  run. Imports through an alias are listed, not followed.
 - `scripts/optimise.ts`: one brief with the ledger report, the workflow hints
   and an optional per-test-file report.
 - `references/techniques.md`: the playbook. Techniques that cut CI time, how to
@@ -76,9 +78,17 @@ node SKILL/scripts/diff-guard.ts tests --before junit-before --after junit-after
   logged-in `gh`. It never writes to GitHub. It merges by `runId:attempt`, so it
   is safe to repeat. Always pass `--repo`: `GITHUB_REPOSITORY` or a token for
   another repository gives wrong data or a 404.
+- Each attempt of a rerun is its own line. It holds only the jobs that ran in
+  that attempt, and it counts on the day it ran. `pull` also lists the 30 days
+  before `--since`, to find old runs that ran again. When attempts or jobs are
+  missing, `report` says that costs are a lower bound: repeat that with any
+  cost you quote. An attempt that GitHub does not return stays in the ledger as a
+  gap, and each pull tries it again. `compare` refuses windows that a gap touches.
+- A ledger with two repositories needs `--repo` for `report` and `compare`.
 - `import <dir>` is for a session with no token but GitHub MCP tools: save the
   runs list as `runs.json` (`{ "workflow_runs": [...] }`) and each run's jobs as
-  `jobs-<runId>.json` (`{ "jobs": [...] }`), then import the folder.
+  `jobs-<runId>.json` (`{ "jobs": [...] }`), then import the folder. For an
+  earlier attempt, add it to the list and save `jobs-<runId>-<attempt>.json`.
 - `pull` first checks how many API requests are left and stops, writing
   nothing, if the new runs would use them all. A complete pull records its time
   and start day in `test-results/ci-ledger/pull-state.json`; `compare` reads it.

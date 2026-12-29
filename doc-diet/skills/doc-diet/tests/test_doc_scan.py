@@ -1,10 +1,14 @@
+import contextlib
 import importlib.util
 import io
-import contextlib
 import json
+import os
+import shutil
+import subprocess
 import tempfile
 import unittest
 from pathlib import Path
+from unittest.mock import patch
 
 HERE = Path(__file__).resolve().parents[1] / "scripts" / "doc_scan.py"
 spec = importlib.util.spec_from_file_location("doc_scan", HERE)
@@ -404,6 +408,79 @@ class DocScanTest(unittest.TestCase):
         write(self.root, "a.md", "# A\n\n## Z\n*(human)*\n\nowner words\n\nAgent notes:\n1. note\n2. more\n")
         self.assertEqual(len(ds.compare(before, self.scan(agent_notes=""))[1]), 1)
 
+    def lost(self, before, **kw):
+        return [(b["change"], b["file"]) for b in ds.compare(before, self.scan(), **kw)[1]]
+
+    def test_a_protected_heading_and_a_hard_line_break_are_part_of_the_text(self):
+        base = "# A\n\n## Mandatory\n*(human)*\n\nfirst line  \nsecond line\n\n## Open\n\nopen text\n"
+        write(self.root, "a.md", base)
+        before = self.scan()
+        for old, new in (("Mandatory", "Optional"), ("## Mandatory", "### Mandatory"), ("line  \n", "line\n")):
+            write(self.root, "a.md", base.replace(old, new))
+            self.assertEqual(self.lost(before), [("changed", "a.md")], old)
+        write(self.root, "a.md", base.replace("open text", "new open text").replace("# A", "# B", 1))
+        self.assertEqual(self.lost(before), [])
+
+    def test_a_protected_section_that_moves_to_another_doc_is_reported_as_moved(self):
+        block = "## Z\n*(human)*\n\nowner words\n"
+        write(self.root, "a.md", "# A\n\n%s" % block)
+        write(self.root, "b.md", "# B\n\ntext\n")
+        before = self.scan()
+        write(self.root, "a.md", "# A\n\ntext\n")
+        write(self.root, "b.md", "# B\n\n%s" % block)
+        text, lost, _ = ds.compare(before, self.scan())
+        self.assertEqual([(b["change"], b["file"], b["to"]) for b in lost], [("moved", "a.md", "b.md")])
+        self.assertIn("`a.md:3` moved to `b.md:3`", text)
+
+    def test_an_identical_block_that_was_already_elsewhere_is_not_a_move(self):
+        block = "## Z\n*(human)*\n\nowner words\n"
+        write(self.root, "a.md", "# A\n\n%s" % block)
+        write(self.root, "b.md", "# B\n\n%s" % block)
+        before = self.scan()
+        write(self.root, "a.md", "# A\n\ntext\n")
+        self.assertEqual(self.lost(before), [("changed", "a.md")])
+
+    def test_an_approval_covers_one_exact_change(self):
+        base = "# A\n\n## Z\n*(human)*\n\nowner words\n"
+        write(self.root, "a.md", base)
+        before = self.scan()
+        write(self.root, "a.md", base.replace("owner words", "agreed words"))
+        key = ds.compare(before, self.scan())[1][0]["key"]
+        self.assertEqual(self.lost(before, approved=[key]), [])
+        write(self.root, "a.md", base.replace("owner words", "agreed words and more"))
+        with self.assertRaisesRegex(ValueError, "matches no change"):
+            ds.compare(before, self.scan(), approved=[key])
+
+    def test_an_approved_move_passes_from_the_command_line_and_another_target_does_not(self):
+        block = "## Z\n*(human)*\n\nowner words\n"
+        write(self.root, "a.md", "# A\n\n%s" % block)
+        base = Path(self.root) / "base.json"
+        out = io.StringIO()
+        with contextlib.redirect_stdout(out):
+            ds.main(["--root", self.root, "--json"])
+        base.write_text(out.getvalue())
+
+        def run(*extra):
+            with contextlib.redirect_stdout(io.StringIO()) as text, contextlib.redirect_stderr(io.StringIO()):
+                return ds.main(["--root", self.root, "--compare", str(base), *extra]), text.getvalue()
+
+        write(self.root, "a.md", "# A\n\ntext\n")
+        write(self.root, "b.md", "# B\n\n%s" % block)
+        code, text = run()
+        self.assertEqual(code, 3)
+        key = text.split("--approve ")[1].split("`")[0]
+        self.assertEqual(run("--approve", key)[0], 0)
+        (Path(self.root) / "b.md").rename(Path(self.root) / "c.md")
+        self.assertEqual(run("--approve", key)[0], 2)
+        self.assertEqual(run()[0], 3)
+
+    def test_a_baseline_from_an_older_scanner_is_refused(self):
+        write(self.root, "a.md", "# A\n\n## Z\n*(human)*\n\nowner words\n")
+        before = self.scan()
+        del before["settings"]["protected_hash"]
+        with self.assertRaisesRegex(ValueError, "protected_hash"):
+            ds.compare(before, self.scan())
+
     def test_footnotes_and_links_in_html_comments_are_not_links(self):
         write(self.root, "a.md", "# A\n\nText[^1] and <!-- [x](gone.md) --> more.\n\n<!--\n[y](gone2.md)\n-->\n\n[^1]: footnote text\n")
         self.assertEqual(self.scan()["totals"]["broken_links"], 0)
@@ -419,6 +496,52 @@ class DocScanTest(unittest.TestCase):
         (Path(self.root) / "a.md").unlink()
         with contextlib.redirect_stdout(io.StringIO()):
             self.assertEqual(ds.main(["--root", self.root, "--compare", str(base)]), 3)
+
+    def test_nothing_is_read_through_a_symlink(self):
+        repo, outside = Path(self.root) / "repo", Path(self.root) / "outside"
+        write(repo, "src/one.md", "# Fine\n\ntext\n")
+        write(repo, "kept/one.md", "# Fine\n\ntext\n")
+        write(outside, "one.md", "# canary\n\ntext\n")
+        git = ["git", "-C", str(repo)]
+        subprocess.run([*git, "init", "-q"], check=True)
+        subprocess.run([*git, "add", "-A"], check=True)
+        shutil.rmtree(repo / "src")
+        (repo / "src").symlink_to(outside, target_is_directory=True)
+        for with_git in (True, False):
+            if not with_git:
+                shutil.rmtree(repo / ".git")
+            res = ds.scan(str(repo), [])
+            self.assertNotIn("canary", json.dumps(res))
+            self.assertEqual(res["totals"]["docs"], 1)
+            self.assertTrue(res["not_scanned"][0].startswith("src"), res["not_scanned"])
+            self.assertIn("Not scanned", ds.render(res, 10, 6000))
+        for path in ("src", "src/one.md", str(outside), "../outside"):
+            with contextlib.redirect_stderr(io.StringIO()) as err:
+                self.assertEqual(ds.main(["--root", str(repo), path]), 2, path)
+            self.assertNotIn("canary", err.getvalue())
+
+    def test_a_file_swapped_for_a_symlink_after_the_listing_is_not_read(self):
+        write(self.root, "repo/one.md", "# Fine\n\ntext\n")
+        write(self.root, "outside/one.md", "# canary\n\ntext\n")
+        repo = Path(self.root) / "repo"
+        (repo / "one.md").unlink()
+        (repo / "one.md").symlink_to(Path(self.root) / "outside/one.md")
+        with self.assertRaises(OSError):
+            ds.read_inside(str(repo), "one.md")
+        with self.assertRaises(OSError):
+            ds.read_inside(str(repo), "../outside/one.md")
+
+    def test_a_git_folder_in_the_environment_does_not_change_the_selection(self):
+        repo, other = Path(self.root) / "repo", Path(self.root) / "other"
+        for folder in (repo, other):
+            write(folder, "a/one.md", "# Fine\n\ntext\n")
+            subprocess.run(["git", "-C", str(folder), "init", "-q"], check=True)
+        write(repo, ".gitignore", "a/\n")
+        write(repo, "one.md", "# Fine\n\ntext\n")
+        subprocess.run(["git", "-C", str(other), "add", "-A"], check=True)
+        with patch.dict(os.environ, {"GIT_DIR": str(other / ".git"), "GIT_WORK_TREE": str(repo)}):
+            res = ds.scan(str(repo), [])
+        self.assertEqual(res["totals"]["docs"], 1)
 
 
 if __name__ == "__main__":

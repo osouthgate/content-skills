@@ -22,6 +22,7 @@ Use `.workflow/flowcode/` unless the project's own instructions name a different
 ```text
 Goal:
 Done when:
+Baseline: <id, and the files that were already dirty>
 Mode: solo | sequential | parallel   (if not parallel, say why)
 Shape: slices | race   (for a race, rule: first pass | rank all | best-of)
 Risk: low | medium | high
@@ -112,8 +113,10 @@ The original request:
 <paste the user's request>
 
 Files this task changed or created: <list of paths>
+Baseline: <id from portable.md section 3>
+Already changed before the task: <the baseline `git status --porcelain`, or none>
 
-Read the real changes in <absolute path>, not anyone's description of them. Run `git diff HEAD -- <those paths>` (staged and unstaged edits) and read the full text of any new file on the list, because new files do not show in a diff. Also run `git status --porcelain` and flag any changed file that is not on the list. Never open `.env` files, keys or credentials.
+Read the real changes in <absolute path>, not anyone's description of them. Run `git diff <baseline> -- <those paths>` (staged and unstaged edits since the task began) and read the full text of any new file on the list, because new files do not show in a diff. Also run `git status --porcelain` and flag any changed file that is on neither list. If a file on the list shows no change, or you cannot see its change, answer BLOCKED. Never open `.env` files, keys or credentials.
 
 List problems from most to least serious. For each give the file and line, what is wrong, and a concrete case where it breaks. Check for wrong behaviour, missed requirements, missing tests and unsafe operations. Also check for slop the change adds: copied code, a wrapper that only forwards, a test that cannot fail or sleeps, a CI change that drops proof. Leave out other style opinions.
 
