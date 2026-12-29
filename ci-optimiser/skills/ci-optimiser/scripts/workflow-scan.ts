@@ -75,6 +75,17 @@ function pushWithoutBranchFilter(on: string[]): boolean {
   return false;
 }
 
+/** The `types:` listed under `pull_request`, in flow or block form. */
+function pullRequestTypes(on: string[]): string[] {
+  const start = on.findIndex((l) => /^\s*pull_request\s*:/.test(l));
+  if (start < 0) return [];
+  const block = [on[start]!];
+  for (let i = start + 1; i < on.length && indentOf(on[i]!) > indentOf(on[start]!); i++) block.push(on[i]!);
+  const text = block.join("\n").replace(/\s#.*$/gm, "");
+  const m = /\btypes\s*:\s*(\[[^\]]*\]|(?:\s*\n\s*-\s*[^\n]+)+)/.exec(text);
+  return m ? (m[1]!.match(/[a-z_]+/g) ?? []) : [];
+}
+
 export function scanWorkflow(file: string, text: string): Hint[] {
   const hints: Hint[] = [];
   const { top, jobs } = outline(text);
@@ -88,6 +99,14 @@ export function scanWorkflow(file: string, text: string): Hint[] {
       null,
       "double-trigger",
       "Runs on both `push` (no `branches:` filter) and `pull_request`: a commit on a PR branch can run twice. Check the ledger for the same commit with both events on a non-default branch. Before filtering push to the default branch, confirm the required check is the pull_request one and that the push run has no side effect the PR run lacks (preview deploy, tagged image, cache warm).",
+    );
+  }
+
+  if (onPullRequest(on) && pullRequestTypes(on).includes("edited")) {
+    add(
+      null,
+      "edited-trigger",
+      "`pull_request` lists the `edited` type, so a change to the PR title or description runs CI again. Check what reads it (a title lint, a base-branch change). Keep `edited` only for the job that needs it.",
     );
   }
 
@@ -129,8 +148,8 @@ export function scanWorkflow(file: string, text: string): Hint[] {
       add(job.name, "unstable-cache-key", "A cache key that holds the commit or run id is new on every run, and there is no `restore-keys` fallback, so it never hits. Check the cache's hit rate in a job log; a key on the lock file's hash is stable until the inputs change.");
     }
     const runSteps = (body.match(/^\s*(?:-\s+)?run\s*:/gm) ?? []).length;
-    if (runSteps >= 10 && !/^\s*(strategy|needs)\s*:/m.test(body)) {
-      add(job.name, "long-serial-job", `${runSteps} run steps in one job, one after another. If the ledger shows this job sets the wall time, check whether independent groups can run as parallel jobs (each still required, none dropped).`);
+    if (runSteps >= 10 && !/^\s*(strategy|needs)\s*:/m.test(body) && !/^\s*(-\s+)?(parallel|background)\s*:/m.test(body)) {
+      add(job.name, "long-serial-job", `${runSteps} run steps in one job, one after another. If the ledger shows this job sets the wall time, check whether independent groups can run at the same time, as \`parallel:\` steps in this job or as parallel jobs (each still required, none dropped).`);
     }
   }
   return hints;

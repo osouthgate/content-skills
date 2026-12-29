@@ -54,3 +54,10 @@ test("unstable-cache-key needs a commit or run id and no restore-keys", () => {
   const stable = bad.replace("github.sha", "hashFiles('package-lock.json')");
   assert.deepEqual(codes("a.yml", stable), []);
 });
+
+test("edited-trigger: the edited type under pull_request only", () => {
+  const wf = (on: string): string => `on:\n${on}concurrency:\n  group: x\n${job()}`;
+  assert.deepEqual(codes("a.yml", wf("  pull_request:\n    types: [opened, synchronize, edited]\n")), ["edited-trigger"]);
+  assert.deepEqual(codes("a.yml", wf("  pull_request:\n    types:\n      - opened\n      - edited\n")), ["edited-trigger"]);
+  assert.deepEqual(codes("a.yml", wf("  pull_request:\n    types: [opened, synchronize]\n  issues:\n    types: [edited]\n")), []);
+});
