@@ -83,7 +83,15 @@ leave it out.
 
 ## Step 2 — Write the handoff file
 
-Write a JSON payload to a temp file, then:
+Get a private path for the JSON payload. Do not use a path in `/tmp`: other users
+can read it, and two handoffs can use the same name.
+
+```bash
+python3 "$WRITE_PY" --new-payload     # prints PAYLOAD_FILE=<path>
+```
+
+Write the payload to that path with your file tool, not with a shell command,
+because other users can see a command's text. Then:
 
 ```bash
 python3 "$WRITE_PY" \
@@ -91,8 +99,10 @@ python3 "$WRITE_PY" \
   --cwd "$(pwd)" \
   --title "<optional title>" \
   --source-harness "<cursor|claude|codex|agy|unknown>" \
-  --payload /tmp/handoff-payload.json
+  --payload "<PAYLOAD_FILE>"
 ```
+
+The script removes the payload file after it reads it, also when the JSON is wrong.
 
 Payload shape:
 
@@ -106,11 +116,13 @@ Payload shape:
 }
 ```
 
-Capture `HANDOFF_FILE=...` from stdout. The file lands at:
+Capture `HANDOFF_FILE=...` and `HANDOFF_SHA256=...` from stdout. The file lands at:
 
 ```text
-~/.local/share/handoffs/<repo-slug>/YYYYMMDD-HHMMSS-<target>.md
+~/.local/share/handoffs/<repo-name>-<path-hash>/YYYYMMDD-HHMMSS-<target>-<random>.md
 ```
+
+Only this user can open it. Each run writes a new file and never changes an older one.
 
 If write fails, stop and surface the error. Never modify project code.
 
@@ -162,11 +174,8 @@ Optional preview before asking:
 ```bash
 python3 "$SPAWN_PY" --detect
 python3 "$SPAWN_PY" --dry-run --target "<target>" --cwd "$(pwd)" \
-  --prompt-file /tmp/handoff-prompt.txt
+  --handoff-file "<HANDOFF_FILE>" --sha256 "<HANDOFF_SHA256>"
 ```
-
-Write the paste-ready prompt text into `/tmp/handoff-prompt.txt` (or another
-temp path) before dry-run / launch.
 
 ---
 
@@ -174,8 +183,11 @@ temp path) before dry-run / launch.
 
 ```bash
 python3 "$SPAWN_PY" --launch --target "<target>" --cwd "$(pwd)" \
-  --prompt-file /tmp/handoff-prompt.txt
+  --handoff-file "<HANDOFF_FILE>" --sha256 "<HANDOFF_SHA256>"
 ```
+
+The script stops if the file is not the one that was written. The launch prompt
+names the file and does not repeat its text.
 
 Behavior (owned by the script):
 

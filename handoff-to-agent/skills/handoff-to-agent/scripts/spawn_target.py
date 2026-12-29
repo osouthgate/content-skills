@@ -8,6 +8,7 @@ The skill must ask the human before calling --launch.
 from __future__ import annotations
 
 import argparse
+import hashlib
 import json
 import re
 import shutil
@@ -101,14 +102,22 @@ def sanitize_name(name: str) -> str:
     return cleaned[:32]
 
 
-def load_prompt(prompt: str | None, prompt_file: str | None) -> str:
-    if prompt and prompt_file:
-        raise SystemExit("Pass only one of --prompt / --prompt-file")
-    if prompt_file:
-        return Path(prompt_file).expanduser().read_text(encoding="utf-8").strip()
-    if prompt is not None:
-        return prompt.strip()
-    raise SystemExit("Provide --prompt TEXT or --prompt-file PATH")
+def launch_prompt(handoff_file: str, sha256: str, cwd: Path) -> str:
+    """Check that this is the file that was written, then name it. Other users can see a program's
+    arguments, so the prompt has the path only and the private text stays in the file."""
+    path = Path(handoff_file).expanduser().absolute()
+    if path.is_symlink() or not path.is_file():
+        raise SystemExit(f"Handoff file not found, or it is a symlink: {path}")
+    if hashlib.sha256(path.read_bytes()).hexdigest() != sha256.lower():
+        raise SystemExit(
+            f"{path} is not the file with that hash. It changed after it was written, or the path is wrong. "
+            "Nothing was launched. Show the file to the user, then pass its current SHA-256."
+        )
+    return (
+        f"Read first: {path}\n"
+        'Then do what its "First move" section says.\n'
+        f"Continue the work in {cwd}. Do not re-litigate decisions already listed."
+    )
 
 
 def launch_herdr_app(
@@ -328,8 +337,8 @@ def main(argv: list[str] | None = None) -> int:
     )
     parser.add_argument("--target", help="cursor|claude|codex|agy|google")
     parser.add_argument("--cwd", default=None, help="Working directory for the agent")
-    parser.add_argument("--prompt", default=None, help="First-message prompt text")
-    parser.add_argument("--prompt-file", default=None, help="Read prompt from file")
+    parser.add_argument("--handoff-file", help="HANDOFF_FILE from write_handoff.py")
+    parser.add_argument("--sha256", help="HANDOFF_SHA256 from write_handoff.py")
     parser.add_argument(
         "--prefer",
         choices=("herdr-app", "hc"),
@@ -367,7 +376,9 @@ def main(argv: list[str] | None = None) -> int:
         )
 
     cwd = Path(args.cwd).expanduser().resolve() if args.cwd else Path.cwd().resolve()
-    prompt = load_prompt(args.prompt, args.prompt_file)
+    if not args.handoff_file or not args.sha256:
+        raise SystemExit("Provide --handoff-file PATH and --sha256 HASH, as write_handoff.py printed them")
+    prompt = launch_prompt(args.handoff_file, args.sha256, cwd)
     # --launch wins over --dry-run if both are passed.
     result = launch(
         target_raw=args.target,
