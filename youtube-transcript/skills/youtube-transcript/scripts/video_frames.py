@@ -8,6 +8,7 @@ The script does the deterministic part only:
   (a new slide or a slide build), plus one frame at least every --max-gap seconds;
 - removes repeats by comparing those cells, and keeps each repeat's times;
 - writes frames/frame-NN.png, frames.json and <name>.frame-notes.md, with the transcript lines said near each frame.
+Each run makes a new folder, <name>.<source id>.r<N>.frames, and only when all of it is ready. It never changes an older one.
 
 It does not read the frames. The agent reads each image and fills in "Readable text and figures" and "What it shows".
 With --describe ollama, a local vision model writes a first draft into each frame, marked as unchecked.
@@ -18,11 +19,17 @@ from __future__ import annotations
 import argparse
 import base64
 import hashlib
+import ipaddress
 import json
+import math
+import os
 import re
+import shutil
 import subprocess
 import sys
+import tempfile
 from pathlib import Path
+from urllib.parse import urlsplit
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from yt_transcribe import (  # noqa: E402
@@ -52,13 +59,17 @@ def run(command: list[str]) -> subprocess.CompletedProcess:
     return subprocess.run(command, check=True, capture_output=True)
 
 
-def fetch_video(source: str, work: Path) -> tuple[Path, str, str]:
-    """Return (video file, title, link for timestamps). A local file has no link."""
+def fetch_video(source: str, work: Path) -> tuple[Path, str, str, str]:
+    """Return (video file, title, link for timestamps, source id). A local file has no link, and its id is a hash of its content."""
     path = Path(source).expanduser()
     if path.exists():
         if path.suffix.lower() not in MEDIA_SUFFIXES:
             raise ValueError(f"{path} is not a video file")
-        return path.resolve(), path.stem, ""
+        digest = hashlib.sha256()
+        with path.open("rb") as file:
+            while block := file.read(1 << 20):
+                digest.update(block)
+        return path.resolve(), path.stem, "", digest.hexdigest()[:12]
     video_id = video_id_from(source)
     yt_dlp = ensure_module("yt_dlp")
     options = {"noprogress": True, "format": "bv*[height<=1080][ext=mp4]+ba[ext=m4a]/b[height<=1080]/b", "merge_output_format": "mp4",
@@ -68,7 +79,7 @@ def fetch_video(source: str, work: Path) -> tuple[Path, str, str]:
     found = sorted(work.glob(f"{info['id']}.*"))
     if not found:
         raise RuntimeError("yt-dlp did not write a video file")
-    return found[0], info.get("title") or video_id, f"https://www.youtube.com/watch?v={video_id}"
+    return found[0], info.get("title") or video_id, f"https://www.youtube.com/watch?v={video_id}", video_id
 
 
 def duration(video: Path) -> float:
@@ -184,11 +195,22 @@ def said_near(lines: list[tuple[float, str]], start: float, end: float) -> list[
     return [f"[{clock(t)[:8]}] {text}" for t, text in lines if start - 10 <= t < end]
 
 
+def is_this_machine(url: str) -> bool:
+    host = urlsplit(url).hostname or ""
+    try:
+        return host == "localhost" or ipaddress.ip_address(host).is_loopback
+    except ValueError:
+        return False
+
+
 def draft(image: Path, model: str, host: str) -> str:
-    requests = ensure_module("requests")
-    response = requests.post(f"{host.rstrip('/')}/api/generate", timeout=600, json={
+    session = ensure_module("requests").Session()
+    session.trust_env = not is_this_machine(host)  # a proxy setting must not carry the frames off this machine
+    response = session.post(f"{host.rstrip('/')}/api/generate", timeout=600, allow_redirects=False, json={
         "model": model, "prompt": DRAFT_PROMPT, "stream": False,
         "images": [base64.b64encode(image.read_bytes()).decode()]})
+    if 300 <= response.status_code < 400:
+        raise RuntimeError(f"{host} answered with a redirect. It was not followed, so the frame went to no other place.")
     response.raise_for_status()
     return response.json().get("response", "").strip()
 
@@ -226,49 +248,99 @@ def notes(title: str, link: str, frames: list[dict], lines, length: float, setti
     return "\n".join(out) + "\n"
 
 
+def publish(result: Path, output_dir: Path, name: str) -> Path:
+    """Move the finished folder to the next free revision. A rename cannot replace a folder that has files in it."""
+    revision = 1
+    while True:
+        target = output_dir / f"{name}.r{revision}.frames"
+        if not os.path.lexists(target):
+            try:
+                return result.rename(target)
+            except OSError:
+                if not os.path.lexists(target):
+                    raise  # not a name that another run took
+        revision += 1
+
+
+def positive(text: str) -> float:
+    value = float(text)
+    if not (math.isfinite(value) and value > 0):
+        raise argparse.ArgumentTypeError(f"{text} is not a number above 0")
+    return value
+
+
+def share(text: str) -> float:
+    value = float(text)
+    if not 0 <= value <= 1:
+        raise argparse.ArgumentTypeError(f"{text} is not a number from 0 to 1")
+    return value
+
+
+def count(text: str) -> int:
+    value = int(text)
+    if value < 1:
+        raise argparse.ArgumentTypeError(f"{text} is not a whole number above 0")
+    return value
+
+
 def parse_args(argv=None) -> argparse.Namespace:
     parser = argparse.ArgumentParser(description="Pick changing frames from a video and write a frame-notes file to fill in.")
     parser.add_argument("source", help="YouTube URL or ID, or a local video file.")
     parser.add_argument("--transcript", help="A transcript with [h:mm:ss] times, such as this skill's .transcript.md.")
     parser.add_argument("--output-dir", default=str(default_output_dir()), help="Default: ~/Documents/YouTube Transcripts.")
-    parser.add_argument("--fps", type=float, default=2.0, help="Samples per second to look for changes. Default 2.")
-    parser.add_argument("--settle", type=float, default=1.0, help="Seconds a change must hold still to count. Default 1.")
-    parser.add_argument("--min-gap", type=float, default=2.0, help="Seconds between frames, at least. Default 2.")
-    parser.add_argument("--max-gap", type=float, default=60.0, help="Seconds between frames, at most. Default 60.")
-    parser.add_argument("--tolerance", type=float, default=0.01, help="Share of cells that may differ for a repeat. Default 0.01.")
-    parser.add_argument("--max-frames", type=int, default=150, help="Stop after this many distinct frames. Default 150.")
+    parser.add_argument("--fps", type=positive, default=2.0, help="Samples per second to look for changes. Default 2.")
+    parser.add_argument("--settle", type=positive, default=1.0, help="Seconds a change must hold still to count. Default 1.")
+    parser.add_argument("--min-gap", type=positive, default=2.0, help="Seconds between frames, at least. Default 2.")
+    parser.add_argument("--max-gap", type=positive, default=60.0, help="Seconds between frames, at most. Default 60.")
+    parser.add_argument("--tolerance", type=share, default=0.01, help="Share of cells that may differ for a repeat. Default 0.01.")
+    parser.add_argument("--max-frames", type=count, default=150, help="Stop after this many distinct frames. Default 150.")
     parser.add_argument("--crop", default="", help="ffmpeg crop w:h:x:y for the slide area, to ignore a speaker or webcam.")
     parser.add_argument("--describe", choices=["none", "ollama"], default="none", help="ollama: a local vision model drafts each frame.")
     parser.add_argument("--ollama-model", default="gemma4", help="Local vision model for --describe ollama. Default gemma4.")
     parser.add_argument("--ollama-host", default="http://127.0.0.1:11434")
-    return parser.parse_args(argv)
+    parser.add_argument("--allow-remote-ollama", action="store_true", help="Let --ollama-host be another machine. The frames are sent to it.")
+    args = parser.parse_args(argv)
+    if args.fps > 60:
+        parser.error("--fps can be 60 at most")
+    if args.max_gap < 1 / args.fps:
+        parser.error("--max-gap is shorter than the time between two samples (1 / --fps)")
+    if args.describe == "ollama":
+        url = args.ollama_host
+        if not re.match(r"https?://[^@\\\s]+$", url) or not urlsplit(url).hostname:
+            parser.error("--ollama-host must be an http:// or https:// URL with no user name")
+        if not is_this_machine(url) and not args.allow_remote_ollama:
+            parser.error("--ollama-host is another machine, and the frames would be sent to it. Add --allow-remote-ollama to permit that")
+    return args
 
 
 def main(argv=None) -> int:
     args = parse_args(argv)
     output_dir = resolve_output_dir(args.output_dir)
-    work = output_dir / ".video-frames-work"
-    work.mkdir(parents=True, exist_ok=True)
-    video, title, link = fetch_video(args.source, work)
-    name = sanitize_filename(title, fallback="video")
-    folder = output_dir / f"{name}.frames"
-    length = duration(video)
-    times = candidate_times(samples(video, args.fps, args.crop), length, args.settle, args.min_gap, args.max_gap)
-    frames, truncated = pick_frames(video, folder / "frames", times, args.tolerance, args.crop, args.max_frames)
-    drafts = {}
-    if args.describe == "ollama":
-        for frame in frames:
-            drafts[frame["file"]] = draft(folder / "frames" / frame["file"], args.ollama_model, args.ollama_host)
-    settings = {"settle": args.settle, "max_gap": args.max_gap, "truncated": truncated, "model": args.ollama_model}
-    lines = transcript_lines(Path(args.transcript).expanduser() if args.transcript else None)
-    notes_path = folder / f"{name}.frame-notes.md"
-    notes_path.write_text(notes(title, link, frames, lines, length, settings, drafts), encoding="utf-8")
-    (folder / "frames.json").write_text(json.dumps({"source": link or str(video), "title": title, "duration": length,
-        "candidates": len(times), "truncated": truncated, "settings": vars(args),
-        "frames": [{k: v for k, v in f.items() if k != "cells"} for f in frames]}, indent=2), encoding="utf-8")
-    if link:
-        video.unlink(missing_ok=True)
-    print(f"{len(frames)} frames from {len(times)} candidates. Notes: {notes_path}")
+    output_dir.mkdir(parents=True, exist_ok=True)
+    # Everything of this run is in its own folder until the result is complete, and only that folder is removed.
+    stage = Path(tempfile.mkdtemp(prefix=".video-frames-", dir=output_dir))
+    try:
+        video, title, link, source_id = fetch_video(args.source, stage)
+        name = sanitize_filename(title, fallback="video")
+        result = stage / "result"
+        length = duration(video)
+        times = candidate_times(samples(video, args.fps, args.crop), length, args.settle, args.min_gap, args.max_gap)
+        frames, truncated = pick_frames(video, result / "frames", times, args.tolerance, args.crop, args.max_frames)
+        drafts = {}
+        if args.describe == "ollama":
+            for frame in frames:
+                drafts[frame["file"]] = draft(result / "frames" / frame["file"], args.ollama_model, args.ollama_host)
+        settings = {"settle": args.settle, "max_gap": args.max_gap, "truncated": truncated, "model": args.ollama_model}
+        lines = transcript_lines(Path(args.transcript).expanduser() if args.transcript else None)
+        notes_name = f"{name}.frame-notes.md"
+        (result / notes_name).write_text(notes(title, link, frames, lines, length, settings, drafts), encoding="utf-8")
+        (result / "frames.json").write_text(json.dumps({"source": link or str(video), "source_id": source_id, "title": title,
+            "duration": length, "candidates": len(times), "truncated": truncated, "settings": vars(args),
+            "frames": [{k: v for k, v in f.items() if k != "cells"} for f in frames]}, indent=2), encoding="utf-8")
+        folder = publish(result, output_dir, f"{name}.{source_id}")
+    finally:
+        shutil.rmtree(stage, ignore_errors=True)
+    print(f"{len(frames)} frames from {len(times)} candidates. Notes: {folder / notes_name}")
     return 0
 
 
