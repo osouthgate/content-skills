@@ -1,6 +1,9 @@
+import contextlib
 import importlib.util
+import io
 import json
 import os
+import shutil
 import subprocess
 import tempfile
 import unittest
@@ -218,9 +221,6 @@ class FnWalkTest(unittest.TestCase):
         write(self.root, "src/a.ts", "export function one() { return 1; }\n")
         write(self.root, "cmd/main.go", "package main\nfunc main() {}\n")
         subprocess.run(["git", "-C", self.root, "add", "-A"], check=True)
-        import contextlib
-        import io
-
         err = io.StringIO()
         with contextlib.redirect_stderr(err), contextlib.redirect_stdout(io.StringIO()):
             fw.main(["--root", self.root])
@@ -263,6 +263,20 @@ class FnWalkTest(unittest.TestCase):
         with self.assertRaises(FileExistsError):
             fw.write_batches(str(out), rows, [], [], 3)
         self.assertEqual(Path(first).read_text(), "my notes")
+
+    def test_a_folder_behind_a_symlink_is_reported_and_not_read(self):
+        write(self.root, "repo/src/a.ts", "export function one() { return 1; }\n")
+        write(self.root, "repo/kept/b.ts", "export function two() { return 1; }\n")
+        write(self.root, "outside/a.ts", "export function canary() { return two(); }\n")
+        repo = Path(self.root) / "repo"
+        shutil.rmtree(repo / "src")
+        (repo / "src").symlink_to(Path(self.root) / "outside", target_is_directory=True)
+        with contextlib.redirect_stdout(io.StringIO()) as out, contextlib.redirect_stderr(io.StringIO()) as err:
+            self.assertEqual(fw.main(["--root", str(repo), "--json"]), 0)
+        rows = json.loads(out.getvalue())["functions"]
+        self.assertEqual([(r["name"], r["uses_prod"]) for r in rows], [("two", 0)])
+        self.assertIn("not scanned", err.getvalue())
+        self.assertIn("src", err.getvalue())
 
 
 if __name__ == "__main__":

@@ -73,6 +73,45 @@ def is_support(path):
     return bool(TEST_KIT.search(base) or (TEST_DIR.search(path) and TEST_SUPPORT_NAME.search(base)))
 
 
+# Set by git hooks and some tools. They would point `git ls-files` at another repository.
+GIT_PLACE = {"GIT_DIR", "GIT_WORK_TREE", "GIT_INDEX_FILE", "GIT_COMMON_DIR", "GIT_OBJECT_DIRECTORY",
+             "GIT_ALTERNATE_OBJECT_DIRECTORIES", "GIT_NAMESPACE", "GIT_PREFIX"}
+
+
+def git_env():
+    return {k: v for k, v in os.environ.items() if k not in GIT_PLACE}
+
+
+def through_symlink(root, rel):
+    """True when rel, or a folder above it, is a symlink. Git can still list files behind one."""
+    parts = rel.split("/")
+    return any(os.path.islink(os.path.join(root, *parts[:i + 1])) for i in range(len(parts)))
+
+
+def read_inside(root, rel):
+    """Read a file under root as text. Each folder is opened without following a symlink, so one
+    that is swapped in after the listing is refused too."""
+    parts = rel.replace(os.sep, "/").split("/")
+    if ".." in parts or os.path.isabs(rel):
+        raise OSError("not a path under the root: %s" % rel)
+    if os.open not in os.supports_dir_fd:  # Windows
+        if through_symlink(root, "/".join(parts)):
+            raise OSError("a symlink leads to %s" % rel)
+        with open(os.path.join(root, rel), encoding="utf-8", errors="replace") as fh:
+            return fh.read()
+    fd = os.open(root, os.O_RDONLY | os.O_DIRECTORY)
+    try:
+        for i, part in enumerate(parts):
+            kind = os.O_DIRECTORY if i < len(parts) - 1 else os.O_NONBLOCK
+            below = os.open(part, os.O_RDONLY | os.O_NOFOLLOW | kind, dir_fd=fd)
+            os.close(fd)
+            fd = below
+        with os.fdopen(fd, encoding="utf-8", errors="replace", closefd=False) as fh:
+            return fh.read()
+    finally:
+        os.close(fd)
+
+
 def clean_paths(root, paths):
     """Turn each path into a path relative to the root. Return (paths, missing)."""
     out, missing = [], []
@@ -84,7 +123,7 @@ def clean_paths(root, paths):
             missing.append(p)
             continue
         rel = os.path.relpath(os.path.abspath(hit), base)
-        if rel.startswith(".."):
+        if rel.startswith("..") or through_symlink(base, rel.replace(os.sep, "/")):
             missing.append(p)
         else:
             out.append("" if rel == "." else rel.replace(os.sep, "/"))
@@ -92,37 +131,40 @@ def clean_paths(root, paths):
 
 
 def list_files(root, paths):
+    """Return (files, paths left out because a symlink leads there)."""
     paths, _ = clean_paths(root, paths)
     found = []
     try:
         out = subprocess.run(
             ["git", "-C", root, "ls-files", "-z", "--cached", "--others", "--exclude-standard"],
-            capture_output=True, check=True,
+            capture_output=True, check=True, env=git_env(),
         ).stdout.decode("utf-8", "replace")
         found = [p for p in out.split("\0") if p]
     except (OSError, subprocess.CalledProcessError):
         for dp, dn, fn in os.walk(root):
             dn[:] = [d for d in dn if d not in SKIP_DIRS]
-            for f in fn:
+            for f in fn + [d for d in dn if os.path.islink(os.path.join(dp, d))]:
                 found.append(os.path.relpath(os.path.join(dp, f), root))
-    keep = []
+    keep, not_scanned = [], []
     for rel in sorted(set(found)):
+        full = os.path.join(root, rel)
+        linked_folder = os.path.islink(full) and os.path.isdir(full)
         parts = rel.split("/")
-        if os.path.splitext(rel)[1] not in CODE_EXT or rel.endswith((".min.js", ".d.ts")):
+        if not linked_folder and (os.path.splitext(rel)[1] not in CODE_EXT or rel.endswith((".min.js", ".d.ts"))):
             continue
-        if any(p in SKIP_DIRS for p in parts[:-1]):
+        if any(p in SKIP_DIRS for p in (parts if linked_folder else parts[:-1])):
             continue
         if paths and not any(p == "" or rel == p or rel.startswith(p.rstrip("/") + "/") for p in paths):
             continue
-        full = os.path.join(root, rel)
-        if os.path.isfile(full) and not os.path.islink(full):
+        if through_symlink(root, rel):
+            not_scanned.append(rel)
+        elif os.path.isfile(full):
             keep.append(rel)
-    return keep
+    return keep, not_scanned
 
 
 def read_lines(root, rel):
-    with open(os.path.join(root, rel), encoding="utf-8", errors="replace") as fh:
-        return fh.read().splitlines()
+    return read_inside(root, rel).splitlines()
 
 
 def indent_of(line):
@@ -345,7 +387,7 @@ def source_for(test_rel, by_stem):
 
 def audit(root, paths, long_lines, min_shape_chars, extra_assert=None):
     assert_rx = re.compile(ASSERT.pattern + "|" + extra_assert) if extra_assert else ASSERT
-    files = list_files(root, paths)
+    files, not_scanned = list_files(root, paths)
     test_files = [f for f in files if is_test(f) and not is_support(f)]
     support_files = [f for f in files if is_support(f)]
     prod_files = [f for f in files if not is_test(f) and not is_support(f)]
@@ -410,6 +452,7 @@ def audit(root, paths, long_lines, min_shape_chars, extra_assert=None):
     return {
         "root": os.path.abspath(root),
         "files_scanned": len(files),
+        "not_scanned": not_scanned,
         "totals": {
             "tests": count,
             "test_files": len(test_files),
@@ -436,6 +479,11 @@ def section(out, title, rows, fmt, top, note=None):
     out += [fmt(r) for r in rows[:top]] or ["- none"]
 
 
+def not_scanned_line(paths):
+    more = " and %d more" % (len(paths) - 10) if len(paths) > 10 else ""
+    return "Not scanned (a symlink leads there, or it could not be read): %s%s." % (", ".join("`%s`" % p for p in paths[:10]), more)
+
+
 def render(res, top, long_lines):
     t = res["totals"]
     out = ["# Test audit", ""]
@@ -443,6 +491,8 @@ def render(res, top, long_lines):
         "%d tests in %d files. Test lines: %d. Test-support lines: %d. Production lines: %d. Ratio: %s."
         % (t["tests"], t["test_files"], t["test_lines"], t["support_lines"], t["production_lines"], t["test_to_production"])
     )
+    if res["not_scanned"]:
+        out += ["", not_scanned_line(res["not_scanned"])]
     where = lambda w: "- `%s:%d` %s" % (w["file"], w["line"], w["title"])
     section(out, "Test files over twice the size of their source", res["oversized_pairs"],
             lambda p: "- `%s`: %d lines for %d lines in `%s` (%sx)" % (p["test"], p["test_lines"], p["source_lines"], p["source"], p["ratio"]), top,
@@ -485,9 +535,13 @@ def main(argv=None):
         return 2
     _, missing = clean_paths(args.root, args.paths)
     if missing:
-        sys.stderr.write("test_audit: path not found under the root: %s\n" % ", ".join(missing))
+        sys.stderr.write("test_audit: path not found under the root, or behind a symlink: %s\n" % ", ".join(missing))
         return 2
-    res = audit(args.root, args.paths, args.long_lines, args.min_shape_chars, args.assert_pattern)
+    try:
+        res = audit(args.root, args.paths, args.long_lines, args.min_shape_chars, args.assert_pattern)
+    except OSError as err:  # a file went, or became a symlink, during the scan
+        sys.stderr.write("test_audit: could not read a file: %s\n" % err)
+        return 2
     if res["files_scanned"] == 0:
         sys.stderr.write("test_audit: no source files matched. Check --root and the paths.\n")
         return 2

@@ -433,34 +433,39 @@ def shape_of(tokens):
 
 
 def list_all_files(root):
+    """Return ({path: text}, paths left out because a symlink leads there or they cannot be read)."""
     import subprocess
 
     try:
         out = subprocess.run(
             ["git", "-C", root, "ls-files", "-z", "--cached", "--others", "--exclude-standard"],
-            capture_output=True, check=True,
+            capture_output=True, check=True, env=base.git_env(),
         ).stdout.decode("utf-8", "replace")
         found = [p for p in out.split("\0") if p]
     except (OSError, subprocess.CalledProcessError):
         found = []
         for dp, dn, fn in os.walk(root):
             dn[:] = [d for d in dn if d not in {".git", "node_modules"}]
-            found += [os.path.relpath(os.path.join(dp, f), root) for f in fn]
-    keep = []
+            found += [os.path.relpath(os.path.join(dp, f), root) for f in fn + [d for d in dn if os.path.islink(os.path.join(dp, d))]]
+    texts, not_scanned = {}, []
     for rel in sorted(set(found)):
         full = os.path.join(root, rel)
         if rel.endswith(SKIP_REF_SUFFIX):
             continue
-        if not os.path.isfile(full) or os.path.islink(full) or os.path.getsize(full) > MAX_REF_BYTES:
+        if base.through_symlink(root, rel):
+            if rel.split("/")[-1] not in base.SKIP_DIRS:
+                not_scanned.append(rel)
+            continue
+        if not os.path.isfile(full) or os.path.getsize(full) > MAX_REF_BYTES:
             continue
         try:
-            with open(full, "rb") as fh:
-                if b"\0" in fh.read(2000):
-                    continue
+            text = base.read_inside(root, rel)
         except OSError:
+            not_scanned.append(rel)
             continue
-        keep.append(rel)
-    return keep
+        if "\0" not in text[:2000]:
+            texts[rel] = text
+    return texts, not_scanned
 
 
 def classify_file(rel):
@@ -472,14 +477,7 @@ def classify_file(rel):
 
 
 def build(root, scope):
-    files = list_all_files(root)
-    texts = {}
-    for rel in files:
-        try:
-            with open(os.path.join(root, rel), encoding="utf-8", errors="replace") as fh:
-                texts[rel] = fh.read()
-        except OSError:
-            continue
+    texts, not_scanned = list_all_files(root)
     # identifier index: name -> kind -> file -> count, with import lines kept apart
     uses = collections.defaultdict(lambda: collections.defaultdict(collections.Counter))
     imports = collections.defaultdict(set)
@@ -549,7 +547,7 @@ def build(root, scope):
                     "tokens": toks, "special": f.get("special", False),
                 }
             )
-    return fns, uses, imports, texts, unread, skipped, walked_files
+    return fns, uses, imports, texts, unread, skipped, walked_files, not_scanned
 
 
 def own_uses(fn, texts):
@@ -679,6 +677,8 @@ def render(rows, groups, near_groups, top, scope_files, depth, meta=None):
     out.append("Files walked: %d. Functions found: %d." % (scope_files, len(rows)))
     if meta.get("unread"):
         out.append("Could not read %d function(s): see the notice on stderr." % len(meta["unread"]))
+    if meta.get("not_scanned"):
+        out.append(base.not_scanned_line(meta["not_scanned"]))
     if meta.get("skipped"):
         out.append("Left out (other languages): %s." % ", ".join("%s %d" % (k, v) for k, v in sorted(meta["skipped"].items())))
     out.append(
@@ -769,9 +769,9 @@ def write_batches(path, rows, groups, near_groups, depth):
 
 
 def walk(root, scope, min_tokens=40, near=0.7, min_near_tokens=50):
-    fns, uses, imports, texts, unread, skipped, walked = build(root, scope)
+    fns, uses, imports, texts, unread, skipped, walked, not_scanned = build(root, scope)
     rows, groups, near_groups = analyse(fns, uses, imports, texts, min_tokens, near, min_near_tokens)
-    walk.meta = {"unread": unread, "skipped": dict(skipped), "files": walked}
+    walk.meta = {"unread": unread, "skipped": dict(skipped), "files": walked, "not_scanned": not_scanned}
     return rows, groups, near_groups
 
 
@@ -792,7 +792,7 @@ def main(argv=None):
         return 2
     _, missing = base.clean_paths(args.root, args.paths)
     if missing:
-        sys.stderr.write("fn_walk: path not found under the root: %s\n" % ", ".join(missing))
+        sys.stderr.write("fn_walk: path not found under the root, or behind a symlink: %s\n" % ", ".join(missing))
         return 2
     scope, _ = base.clean_paths(args.root, args.paths)
     rows, groups, near_groups = walk(args.root, scope, args.min_tokens, args.near, args.min_near_tokens)
@@ -800,6 +800,8 @@ def main(argv=None):
         sys.stderr.write("fn_walk: no functions found. Check --root and the paths. TypeScript, JavaScript and Python only.\n")
         return 2
     meta = getattr(walk, "meta", {})
+    if meta.get("not_scanned"):
+        sys.stderr.write("fn_walk: not scanned, behind a symlink or unreadable: %s\n" % ", ".join(meta["not_scanned"]))
     if meta.get("skipped"):
         sys.stderr.write(
             "fn_walk: left out source files in other languages: %s\n"

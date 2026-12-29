@@ -79,6 +79,45 @@ def match_any(rel, globs):
     return any(fnmatch.fnmatch(rel, g) or fnmatch.fnmatch(os.path.basename(rel), g) for g in globs)
 
 
+# Set by git hooks and some tools. They would point `git ls-files` at another repository.
+GIT_PLACE = {"GIT_DIR", "GIT_WORK_TREE", "GIT_INDEX_FILE", "GIT_COMMON_DIR", "GIT_OBJECT_DIRECTORY",
+             "GIT_ALTERNATE_OBJECT_DIRECTORIES", "GIT_NAMESPACE", "GIT_PREFIX"}
+
+
+def git_env():
+    return {k: v for k, v in os.environ.items() if k not in GIT_PLACE}
+
+
+def through_symlink(root, rel):
+    """True when rel, or a folder above it, is a symlink. Git can still list files behind one."""
+    parts = rel.split("/")
+    return any(os.path.islink(os.path.join(root, *parts[:i + 1])) for i in range(len(parts)))
+
+
+def read_inside(root, rel):
+    """Read a file under root as text. Each folder is opened without following a symlink, so one
+    that is swapped in after the listing is refused too."""
+    parts = rel.replace(os.sep, "/").split("/")
+    if ".." in parts or os.path.isabs(rel):
+        raise OSError("not a path under the root: %s" % rel)
+    if os.open not in os.supports_dir_fd:  # Windows
+        if through_symlink(root, "/".join(parts)):
+            raise OSError("a symlink leads to %s" % rel)
+        with open(os.path.join(root, rel), encoding="utf-8", errors="replace") as fh:
+            return fh.read()
+    fd = os.open(root, os.O_RDONLY | os.O_DIRECTORY)
+    try:
+        for i, part in enumerate(parts):
+            kind = os.O_DIRECTORY if i < len(parts) - 1 else os.O_NONBLOCK
+            below = os.open(part, os.O_RDONLY | os.O_NOFOLLOW | kind, dir_fd=fd)
+            os.close(fd)
+            fd = below
+        with os.fdopen(fd, encoding="utf-8", errors="replace", closefd=False) as fh:
+            return fh.read()
+    finally:
+        os.close(fd)
+
+
 def clean_paths(root, paths):
     out, missing = [], []
     base = os.path.abspath(root)
@@ -89,7 +128,7 @@ def clean_paths(root, paths):
             missing.append(p)
             continue
         rel = os.path.relpath(os.path.abspath(hit), base)
-        if rel.startswith(".."):
+        if rel.startswith("..") or through_symlink(base, rel.replace(os.sep, "/")):
             missing.append(p)
         else:
             out.append("" if rel == "." else rel.replace(os.sep, "/"))
@@ -97,31 +136,35 @@ def clean_paths(root, paths):
 
 
 def all_files(root):
-    """Every file git knows about (tracked or not ignored), else a plain walk."""
+    """Return (files, docs left out because a symlink leads there): what git knows, else a plain walk."""
     try:
         out = subprocess.run(
             ["git", "-C", root, "ls-files", "-z", "--cached", "--others", "--exclude-standard"],
-            capture_output=True, check=True,
+            capture_output=True, check=True, env=git_env(),
         ).stdout.decode("utf-8", "replace")
         found = [p for p in out.split("\0") if p]
     except (OSError, subprocess.CalledProcessError):
         found = []
         for dp, dn, fn in os.walk(root):
             dn[:] = [d for d in dn if d not in SKIP_DIRS]
-            found += [os.path.relpath(os.path.join(dp, f), root) for f in fn]
-    keep = []
+            found += [os.path.relpath(os.path.join(dp, f), root) for f in fn + [d for d in dn if os.path.islink(os.path.join(dp, d))]]
+    keep, not_scanned = [], []
     for rel in sorted(set(found)):
-        if any(p in SKIP_DIRS for p in rel.split("/")[:-1]):
-            continue
         full = os.path.join(root, rel)
-        if os.path.isfile(full) and not os.path.islink(full):
+        linked_folder = os.path.islink(full) and os.path.isdir(full)
+        parts = rel.split("/")
+        if any(p in SKIP_DIRS for p in (parts if linked_folder else parts[:-1])):
+            continue
+        if through_symlink(root, rel):
+            if linked_folder or os.path.splitext(rel)[1].lower() in DOC_EXT:
+                not_scanned.append(rel)
+        elif os.path.isfile(full):
             keep.append(rel)
-    return keep
+    return keep, not_scanned
 
 
 def read(root, rel):
-    with open(os.path.join(root, rel), encoding="utf-8", errors="replace") as fh:
-        return fh.read()
+    return read_inside(root, rel)
 
 
 def front_matter_end(lines):
@@ -492,7 +535,7 @@ def scan(root, paths, min_words=20, max_words=6000, max_paragraph=220, min_share
          protect=(), skip_orphan=(), exclude=(), protect_marker=DEFAULT_PROTECT_MARKER, template_docs=8, agent_notes=DEFAULT_AGENT_NOTES):
     marker_rx = re.compile(protect_marker, re.I)
     notes_rx = re.compile(agent_notes, re.I) if agent_notes else None
-    files = all_files(root)
+    files, not_scanned = all_files(root)
     existing = set(files)
     scope, _ = clean_paths(root, paths)
     all_paths, in_scope = [], set()
@@ -530,6 +573,7 @@ def scan(root, paths, min_words=20, max_words=6000, max_paragraph=220, min_share
     return {
         "root": os.path.abspath(root),
         "settings": settings,
+        "not_scanned": not_scanned,
         "totals": {
             "docs": len(docs), "words": total_words, "protected_words": prot_words,
             "cuttable_words": total_words - prot_words, "protected_blocks": len(blocks),
@@ -557,6 +601,11 @@ def scan(root, paths, min_words=20, max_words=6000, max_paragraph=220, min_share
     }
 
 
+def not_scanned_line(paths):
+    more = " and %d more" % (len(paths) - 10) if len(paths) > 10 else ""
+    return "Not scanned (a symlink leads there, or it could not be read): %s%s." % (", ".join("`%s`" % p for p in paths[:10]), more)
+
+
 def render(res, top, max_words):
     t, s = res["totals"], res["settings"]
     out = ["# Doc scan", "", "## Totals", "",
@@ -567,6 +616,8 @@ def render(res, top, max_words):
            "- Broken links: %d. Missing `paths`: %d. Orphan docs: %d" % (t["broken_links"], t["missing_paths"], t["orphans"]),
            "- Docs over %d words: %d. Empty sections: %d. To-do markers: %d. Docs with no title: %d"
            % (max_words, t["large_docs"], t["empty_sections"], t["markers"], t["docs_without_title"]), ""]
+    if res["not_scanned"]:
+        out += [not_scanned_line(res["not_scanned"]), ""]
     out += ["## Biggest docs", ""]
     for r in res["docs"][:top]:
         extra = " (status: %s)" % r["status"] if r["status"] else ""
@@ -710,10 +761,14 @@ def main(argv=None):
             return 2
     _, missing = clean_paths(args.root, args.paths)
     if missing:
-        sys.stderr.write("doc_scan: path not found under the root: %s\n" % ", ".join(missing))
+        sys.stderr.write("doc_scan: path not found under the root, or behind a symlink: %s\n" % ", ".join(missing))
         return 2
-    res = scan(args.root, args.paths, args.min_words, args.max_words, args.max_paragraph, args.min_shared, 0.15,
+    try:
+        res = scan(args.root, args.paths, args.min_words, args.max_words, args.max_paragraph, args.min_shared, 0.15,
                args.protect, args.skip_orphan, args.exclude, args.protect_marker, args.template_docs, args.agent_notes)
+    except OSError as err:  # a file went, or became a symlink, during the scan
+        sys.stderr.write("doc_scan: could not read a file: %s\n" % err)
+        return 2
     if res["totals"]["docs"] == 0 and not args.compare:
         sys.stderr.write("doc_scan: no Markdown docs matched. Check --root and the paths.\n")
         return 2
