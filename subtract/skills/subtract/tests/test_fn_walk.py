@@ -1,4 +1,5 @@
 import importlib.util
+import json
 import os
 import subprocess
 import tempfile
@@ -207,7 +208,7 @@ class FnWalkTest(unittest.TestCase):
         subprocess.run(["git", "-C", self.root, "add", "-A"], check=True)
         out = Path(self.root) / "batches"
         fw.main(["--root", self.root, "--batches", str(out)])
-        text = next(out.iterdir()).read_text()
+        text = next(out.glob("*.md")).read_text()
         self.assertIn("`one`", text)
         self.assertIn("unreferenced", text)
         # a second run into the same folder is refused, so old files cannot mix in
@@ -235,6 +236,33 @@ class FnWalkTest(unittest.TestCase):
         empty = tempfile.mkdtemp()
         self.addCleanup(lambda: os.rmdir(empty))
         self.assertEqual(fw.main(["--root", empty]), 2)
+
+    def test_areas_with_like_names_each_keep_their_own_batch(self):
+        sources = ["a/b/one.ts", "a__b/two.ts", "a b/three.ts", "A/b/four.ts", "top.ts", "root/five.ts"]
+        for number, rel in enumerate(sources):
+            write(self.root, rel, "export function fn%d() { return %d; }\n" % (number, number))
+        subprocess.run(["git", "-C", self.root, "add", "-A"], check=True)
+        out = Path(self.root) / "batches"
+        self.assertEqual(fw.main(["--root", self.root, "--batches", str(out)]), 0)
+        reports = {p.name: p.read_text() for p in out.glob("*.md")}
+        self.assertEqual(len({name.lower() for name in reports}), len(sources))
+        for number in range(len(sources)):
+            self.assertEqual(sum(text.count("`fn%d`" % number) for text in reports.values()), 1)
+        manifest = json.loads((out / "manifest.json").read_text())
+        self.assertEqual(manifest["functions"], len(sources))
+        self.assertEqual({b["file"] for b in manifest["batches"]}, set(reports))
+        self.assertEqual({b["area"] for b in manifest["batches"]}, {"a/b", "a__b", "a b", "A/b", ".", "root"})
+        listed = [f for b in manifest["batches"] for f in b["functions"]]
+        self.assertEqual(sorted(listed), sorted("%s:1:fn%d" % (rel, i) for i, rel in enumerate(sources)))
+
+    def test_a_batch_never_overwrites_a_file(self):
+        rows = [{"file": "a/x.ts", "line": 1, "name": "one", "lines": 1, "uses_prod": 0, "uses_test": 0, "uses_other": 0, "flags": []}]
+        out = Path(self.root) / "batches"
+        first, = [p for p in fw.write_batches(str(out), rows, [], [], 3) if p.endswith(".md")]
+        Path(first).write_text("my notes")
+        with self.assertRaises(FileExistsError):
+            fw.write_batches(str(out), rows, [], [], 3)
+        self.assertEqual(Path(first).read_text(), "my notes")
 
 
 if __name__ == "__main__":

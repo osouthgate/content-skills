@@ -99,8 +99,9 @@ its own file. `method-unreferenced` is the same as `unreferenced` for a class
 method. A copy group lists functions with the same body (the name does not
 count), the same shape, or a near copy. `--batches DIR` needs an empty or new
 folder. It writes one Markdown table per folder, with every function, its
-size and its uses, so a reviewer can walk the folder in order. The report cuts
-each list at `--top`; use the batches or `--json` for the full set.
+size and its uses, so a reviewer can walk the folder in order. `manifest.json`
+maps each folder to its file and functions: check that every batch in it has
+been read. The report cuts each list at `--top`; use the batches or `--json` for the full set.
 
 The walk is a map, not a proof. It does not list every shape of function:
 anonymous callbacks, `export default () => {}`, a function passed straight to

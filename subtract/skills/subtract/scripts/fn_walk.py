@@ -727,15 +727,20 @@ def render(rows, groups, near_groups, top, scope_files, depth, meta=None):
 
 
 def write_batches(path, rows, groups, near_groups, depth):
-    """One Markdown file per area: every function, so a reviewer can walk it."""
+    """One Markdown file per area: every function, so a reviewer can walk it.
+
+    The file name ends in a hash of the area, because two areas can read the same once the
+    slashes go (`a/b` and `a__b`). `manifest.json` lists the functions each file holds. No
+    file is ever overwritten."""
     os.makedirs(path, exist_ok=True)
     areas = collections.defaultdict(list)
     for r in rows:
         areas[area_of(r["file"], depth)].append(r)
     glist = groups + near_groups
-    written = []
+    written, batches = [], []
     for area, rs in sorted(areas.items()):
-        name = re.sub(r"[^\w.-]+", "__", area).strip("_") or "root"
+        slug = re.sub(r"[^\w.-]+", "__", area).strip("._") or "root"
+        name = "%s-%s.md" % (slug, hashlib.sha256(area.encode("utf-8", "surrogateescape")).hexdigest()[:10])
         lines = ["# Walk batch: %s" % area, "", "%d functions. Copy-group members are marked `copy`." % len(rs), ""]
         member = {(m[0], m[1]) for g in glist for m in g["members"]}
         lines.append("| Where | Name | Lines | Uses prod/test/other | Flags |")
@@ -751,11 +756,16 @@ def write_batches(path, rows, groups, near_groups, depth):
             lines += ["", "## Copy groups that touch this area", ""]
             for g in mine:
                 lines.append("- %s: %s" % (g["kind"], "; ".join("`%s:%d` `%s` (%d)" % m for m in g["members"][:6])))
-        fp = os.path.join(path, name + ".md")
-        with open(fp, "w", encoding="utf-8") as fh:
+        fp = os.path.join(path, name)
+        with open(fp, "x", encoding="utf-8") as fh:
             fh.write("\n".join(lines) + "\n")
         written.append(fp)
-    return written
+        batches.append({"area": area, "file": name, "functions": ["%s:%d:%s" % (r["file"], r["line"], r["name"]) for r in rs]})
+    fp = os.path.join(path, "manifest.json")
+    with open(fp, "x", encoding="utf-8") as fh:
+        json.dump({"functions": sum(len(b["functions"]) for b in batches), "batches": batches}, fh, indent=1)
+        fh.write("\n")
+    return written + [fp]
 
 
 def walk(root, scope, min_tokens=40, near=0.7, min_near_tokens=50):
