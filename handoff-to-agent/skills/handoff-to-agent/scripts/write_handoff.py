@@ -234,22 +234,36 @@ def handoff_dir(cwd: Path, slug: str) -> tuple[Path, int | None]:
     return handoffs_folder(f"{slug}-{identity}")
 
 
-def create_file(path: Path, folder: int | None) -> int:
-    """Open a file that does not exist yet, readable by this user only."""
-    return os.open(name_in(folder, path), os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600, dir_fd=folder)
+def check_published(path: Path, made: os.stat_result, data: bytes) -> None:
+    """Stop unless the path that we are about to print is the file that we made, with the same text.
+    The file goes through a folder descriptor, so it is somewhere else if the folder was moved."""
+    try:
+        with path.open("rb") as file:
+            same = os.path.samestat(os.fstat(file.fileno()), made) and file.read() == data
+    except OSError:
+        same = False
+    if not same or os.path.realpath(path) != str(path):
+        raise SystemExit(f"{path} is not the file that was written. It or its folder was moved or changed during the run.")
 
 
-def write_new(path: Path, folder: int | None, body: str) -> str:
-    """Write a new file in the open folder. Return its SHA-256."""
+def write_new(path: Path, folder: int | None, body: str = "") -> str:
+    """Write a new file in the open folder, readable by this user only. Return its SHA-256."""
     data = body.encode("utf-8")
-    fd = create_file(path, folder)
+    name = name_in(folder, path)
+    fd = os.open(name, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600, dir_fd=folder)
+    made = os.fstat(fd)
     try:
         with os.fdopen(fd, "wb") as out:
             out.write(data)
             out.flush()
             os.fsync(out.fileno())  # the draft is removed after this, so the file must be on the disk
+        check_published(path, made, data)
     except BaseException:
-        os.unlink(name_in(folder, path), dir_fd=folder)
+        try:
+            if os.path.samestat(os.stat(name, dir_fd=folder, follow_symlinks=False), made):
+                os.unlink(name, dir_fd=folder)
+        except OSError as error:
+            print(f"An incomplete file could not be removed from the handoff folder: {error}", file=sys.stderr)
         raise
     return hashlib.sha256(data).hexdigest()
 
@@ -267,7 +281,7 @@ def resolve_target(raw: str) -> tuple[str, str]:
 def new_payload() -> Path:
     parent, folder = handoffs_folder(".payloads")
     path = parent / f"{secrets.token_hex(8)}.json"
-    os.close(create_file(path, folder))
+    write_new(path, folder)
     return path
 
 
@@ -461,7 +475,10 @@ def main(argv: list[str] | None = None) -> int:
         )
     except BaseException:
         if args.payload and args.payload != "-":
-            print(f"No handoff was saved. Your payload is still in {args.payload}. Fix the problem and run this again.", file=sys.stderr)
+            if Path(args.payload).expanduser().is_file():
+                print(f"No handoff was saved. Your payload is still in {args.payload}. Fix the problem and run this again.", file=sys.stderr)
+            else:
+                print(f"No handoff was saved, and there is no payload file at {args.payload}. This script did not remove it.", file=sys.stderr)
         raise
     if draft:
         remove_draft(draft, identity)
