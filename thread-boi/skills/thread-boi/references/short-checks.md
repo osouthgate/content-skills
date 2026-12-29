@@ -30,9 +30,28 @@ answer, because they find less.
 - See the check fail once. A skip or a retry until green is not a pass.
 - Take away the input that it compares with. It must fail, not only warn.
 
+**exact-term**
+- Quote the vague word. Say what it can mean here.
+- Give one meaning, and a check with a number or a state that can fail.
+
+**5-whys**
+- Say what was seen, when and where. Ask why, and cite evidence for each answer.
+- Stop at a cause whose removal prevents the fault. "A person made a mistake" is
+  not a cause: ask which check was missing.
+
 **agent-ready**
 - In a fresh clone, follow the guide: install, start, test. Note what fails.
 - Which rules exist only as text? Which of them can become a check?
+
+**subtract** (report only)
+- Which functions have no caller? Search for each name also as text, in config
+  and in scripts.
+- Which block of code exists two times? Which function only calls another one?
+
+**code-optimiser** (report only)
+- Which input from outside reaches a file, a command, a query or a page with no
+  check? Which error is thrown away?
+- Which work grows with the size of the input inside a loop?
 
 **ci-optimiser**
 - Take times from real runs. With no runs, there is nothing to measure.

@@ -17,7 +17,9 @@ builder and answers yes or no. It never edits the code.
 | When | Skills |
 |---|---|
 | Each pull request | `doc-diet`, `test-diet`, `check-my-work`, `can-it-fail` |
-| After 4 or 5 merges | `agent-ready` |
+| A rule or promise with a vague word | `exact-term` |
+| A fault that comes back | `5-whys` |
+| After 4 or 5 merges, report only | `agent-ready`, `subtract`, `code-optimiser` |
 | When CI runs and is slow, or a PR changes it | `ci-optimiser` |
 
 ## If a skill is not installed

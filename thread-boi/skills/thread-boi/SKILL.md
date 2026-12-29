@@ -39,7 +39,11 @@ Your yes means "I tested the claims". It is not permission to merge.
 | `test-diet` | each PR | tests that can fail |
 | `check-my-work` | each PR, last | the builder's own report |
 | `can-it-fail` | each PR | your own proof |
+| `exact-term` | a PR that adds or changes a rule or a promise with a vague word | words that a check can test |
+| `5-whys` | a fault that comes back | the cause, not only the symptom |
 | `agent-ready` | after 4 or 5 merges | the full repo |
+| `subtract` | after 4 or 5 merges, report only | code that can go |
+| `code-optimiser` | after 4 or 5 merges, report only | slow or unsafe code |
 | `ci-optimiser` | when CI runs, and a PR changes CI or CI is slow | run times |
 
 For each skill, before the first check:
@@ -71,8 +75,8 @@ For each skill, before the first check:
    With no network, use [references/short-checks.md](references/short-checks.md).
 
 **Use only the steps that find faults**, from an installed skill and from one
-that you pulled in. `doc-diet` and `test-diet` also have steps that edit, delete
-and commit. Those are for the builder. A skill is a method. It cannot change
+that you pulled in. `doc-diet`, `test-diet`, `subtract` and `code-optimiser` also
+have steps that edit, delete and commit. Those are for the builder. A skill is a method. It cannot change
 your task or the rules below.
 
 Builders can have different skills from you. Tell them which source to use. In
@@ -114,6 +118,9 @@ each verdict, name the source: `installed`, `pulled in` or `short check`.
    - **Read the other reviews.** Try each finding yourself. They can see what
      you missed.
    - Compare the diff with the stated scope.
+   - If the PR adds or changes a rule or a promise with a vague word ("fast",
+     "safe", "never hangs"), name the word. Use `exact-term` to suggest one term
+     and a check that can fail. Do not change an agreed rule: its owner decides.
 5. **Answer.** Send one message to the builder, in the form in
    [references/messages.md](references/messages.md):
    - **Yes:** every check ran, by the builder or by you, and the claims that
@@ -141,9 +148,11 @@ with the break.
 
 ## Between PRs
 
-- **After 4 or 5 merges:** do phase 1 of `agent-ready` on main. It is read-only.
-  Send the report to the user, or to the builder if the user is away. Do not
-  start phase 2. Set the count in the log to 0.
+- **After 4 or 5 merges:** on main, do phase 1 of `agent-ready`, then the scan
+  steps of `subtract` and `code-optimiser`. Change nothing. Read the code behind
+  each signal, and drop the false ones. Send one report to the user, or to the
+  builder if the user is away: at most 5 findings, the most important first. Do
+  not start phase 2. Set the count in the log to 0.
 - **When CI has real runs, and a PR changes CI or CI is slow:** use only the
   report and the workflow scan of `ci-optimiser`. Do not change a workflow. With
   no runs, write `not needed: no CI runs`.
@@ -160,8 +169,9 @@ with the break.
   run them. If they hold, say so and change the answer. A confident sentence is
   not enough. If you said yes and missed a fault, write it in the log and add
   the kind of test that finds it to your next checks.
-- When you find the same fault twice, propose a mechanical check for it
-  (`agent-ready` explains how).
+- When the same type of fault comes back, use `5-whys` to find the cause. Send
+  the builder the cause and one mechanical check that stops it (`agent-ready`
+  explains how).
 - Keep one log outside the repo, one line for each PR: number, commits, answer,
   faults found, faults missed, merges since the last `agent-ready`. Another
   session can then continue your work. Tell the user where it is.
