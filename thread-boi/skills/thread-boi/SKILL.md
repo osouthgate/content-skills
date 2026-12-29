@@ -83,7 +83,12 @@ each verdict, name the source: `installed`, `pulled in` or `short check`.
    `said` is not a pass: run that check yourself on the changed files, and use
    your result.
 4. **Test the claims.**
-   - Run the repo's full check command. Compare the counts with the PR.
+   - Run the repo's full check command. Compare the counts with the PR. Use a
+     normal user and also root if some tests run only for one of them.
+   - If a test fails one time, do not run it again until it is green. Repeat it
+     many times, here and on main, and report both counts.
+   - If other PRs are open, merge them in a copy and run the checks. Two PRs can
+     each pass and fail together.
    - Run the `doc-diet` and `test-diet` scanners. Compare with main, so that
      you report only what this PR adds. A flag is a place to look, not a fault.
    - Follow each changed instruction in the docs as a new reader would.
