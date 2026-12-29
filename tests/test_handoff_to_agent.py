@@ -384,6 +384,38 @@ class HandoffTest(unittest.TestCase):
                 for file in folder.iterdir():
                     file.unlink() if file != path else None
 
+    def test_a_pipe_or_a_very_large_payload_is_refused_and_stays(self):
+        limit = 10 * 1024 * 1024
+        for case, fill, reason in (("pipe", lambda f: (f.unlink(), os.mkfifo(f)), "not a normal file"),
+                                   # Too large to read into memory, and it uses no disk space.
+                                   ("sparse", lambda f: os.truncate(f, 1 << 40), "larger than"),
+                                   ("one byte too large", lambda f: f.write_text(json.dumps({"x": "a" * (limit - 8)})), "larger than")):
+            with self.subTest(case):
+                payload = self.new_payload()
+                fill(payload)
+                before = payload.lstat()
+                run = self.write(payload)
+                self.assertNotEqual(run.returncode, 0)
+                self.assertIn(reason, run.stderr)
+                self.assertNotIn("Traceback", run.stderr)
+                self.assertNotIn("HANDOFF_FILE", run.stdout)
+                self.assertEqual((payload.lstat().st_ino, payload.lstat().st_size), (before.st_ino, before.st_size))
+        payload = self.new_payload()
+        payload.write_text(json.dumps({"x": "a" * (limit - 9)}))
+        self.assertEqual(payload.stat().st_size, limit)
+        self.assertEqual(self.write(payload).returncode, 0, "a payload of exactly the limit works")
+
+    def test_a_handoff_that_the_launch_would_refuse_is_not_written(self):
+        payload = self.new_payload()
+        # The payload is below the limit. The handoff has the template too, so it is above it.
+        payload.write_text(json.dumps({"summary": "a" * (10 * 1024 * 1024 - 100)}))
+        run = self.write(payload)
+        self.assertNotEqual(run.returncode, 0)
+        self.assertIn("The handoff is larger than", run.stderr)
+        self.assertNotIn("Do not use", run.stderr)
+        self.assertEqual(list(self.root.rglob("*.md")), [])
+        self.assertTrue(payload.exists())
+
     def test_launch_sends_the_path_only_and_refuses_a_changed_file(self):
         bin_dir = self.tmp / "bin"
         bin_dir.mkdir()
@@ -410,12 +442,17 @@ class HandoffTest(unittest.TestCase):
         late = subprocess.run(read, shell=True, env=env, text=True, capture_output=True)
         self.assertNotEqual(late.returncode, 0)
         self.assertNotIn("changed after the launch", late.stdout + late.stderr)
-        path.unlink()
-        os.mkfifo(path)
-        self.assertNotEqual(subprocess.run(read, shell=True, env=env, capture_output=True, timeout=20).returncode, 0)
         log.unlink()
-        run = subprocess.run(launch, env=env, text=True, capture_output=True, timeout=20)
-        self.assertNotEqual(run.returncode, 0)
+        # The large file does not fit in memory, and it uses no disk space.
+        for case, change, reason in (("very large", lambda: os.truncate(path, 1 << 40), "larger than"),
+                                     ("pipe", lambda: (path.unlink(), os.mkfifo(path)), "not a normal file")):
+            change()
+            for command in (read, launch):
+                with self.subTest(case, command=command):
+                    run = subprocess.run(command, shell=command is read, env=env, text=True, capture_output=True, timeout=20)
+                    self.assertNotEqual(run.returncode, 0)
+                    self.assertIn(reason, run.stderr)
+                    self.assertNotIn("Traceback", run.stderr)
         self.assertFalse(log.exists(), "nothing is launched for a file that changed")
 
 

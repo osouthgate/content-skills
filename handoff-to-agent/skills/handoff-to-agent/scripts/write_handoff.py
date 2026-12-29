@@ -36,6 +36,9 @@ TARGETS = {
     "google": "agy",
 }
 
+# Largest payload file and handoff. A handoff is text for one agent to read, so a larger file is a mistake or not ours.
+MAX_BYTES = 10 * 1024 * 1024
+
 PLACEHOLDER_KEYS = (
     "TARGET",
     "CLI",
@@ -245,6 +248,17 @@ def open_regular(path: Path) -> BinaryIO:
     return file
 
 
+def read_regular(path: Path) -> tuple[bytes, os.stat_result]:
+    """Read a whole file with a limit, because a very large one could use all the memory. Return its data and its state."""
+    with open_regular(path) as file:
+        # The size stops a very large file before it is read. The limit on the read stops a file that grows.
+        data = b"" if os.fstat(file.fileno()).st_size > MAX_BYTES else file.read(MAX_BYTES + 1)
+        info = os.fstat(file.fileno())
+    if max(info.st_size, len(data)) > MAX_BYTES:
+        raise OSError(f"{path} is larger than {MAX_BYTES} bytes")
+    return data, info
+
+
 def check_published(path: Path, made: os.stat_result, data: bytes) -> None:
     """Stop unless the path that we are about to print is the file that we made, with the same text.
     The file goes through a folder descriptor, so it is somewhere else if the folder was moved."""
@@ -269,6 +283,8 @@ def write_new(path: Path, folder: int | None, body: str = "") -> str:
     """Write a new file in the open folder, readable by this user only. Return its SHA-256.
     After a failure the file stays: no check can prove that another program did not change it."""
     data = body.encode("utf-8")
+    if len(data) > MAX_BYTES:
+        raise SystemExit(f"The handoff is larger than {MAX_BYTES} bytes, so it was not written. Make the payload shorter.")
     fd = os.open(name_in(folder, path), os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600, dir_fd=folder)
     made = os.fstat(fd)
     try:
@@ -314,17 +330,18 @@ def load_payload(source: str | None) -> tuple[dict, Path | None, tuple[int, ...]
         raise SystemExit("Provide --payload PATH (get a private file with --new-payload), or --payload - for stdin")
     draft = identity = None
     if source == "-":
-        text = sys.stdin.read()
+        data = sys.stdin.buffer.read()
     else:
         path = Path(source).expanduser()
-        with path.open(encoding="utf-8") as file:
-            text = file.read()
-            info = os.fstat(file.fileno())
+        try:
+            data, info = read_regular(path)
+        except OSError as error:
+            raise SystemExit(f"The payload cannot be read: {error}")
         if path.parent.resolve() == handoffs_folder()[0] / ".payloads":
             draft, identity = path, file_identity(info)
     try:
-        payload = json.loads(text)
-    except json.JSONDecodeError as error:
+        payload = json.loads(data.decode("utf-8"))
+    except ValueError as error:  # not UTF-8, or not JSON
         raise SystemExit(f"The payload is not correct JSON: {error}")
     if not isinstance(payload, dict):
         raise SystemExit("The payload must be a JSON object")

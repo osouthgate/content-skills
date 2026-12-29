@@ -10,7 +10,6 @@ from __future__ import annotations
 import argparse
 import hashlib
 import json
-import os
 import re
 import shlex
 import shutil
@@ -18,7 +17,7 @@ import subprocess
 import sys
 from pathlib import Path
 
-from write_handoff import open_regular
+from write_handoff import read_regular
 
 TARGETS = {
     "cursor": "agent",
@@ -112,8 +111,7 @@ def read_verified(handoff_file: str, sha256: str) -> tuple[Path, bytes]:
     if path.is_symlink():
         raise SystemExit(f"The handoff file is a symlink: {path}")
     try:
-        with open_regular(path) as file:
-            data = file.read(os.fstat(file.fileno()).st_size + 1)  # a file that grows is not read without end
+        data, _ = read_regular(path)
     except OSError as error:
         raise SystemExit(f"The handoff file cannot be read: {error}")
     if hashlib.sha256(data).hexdigest() != sha256.lower():
