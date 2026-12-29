@@ -61,3 +61,35 @@ test("edited-trigger: the edited type under pull_request only", () => {
   assert.deepEqual(codes("a.yml", wf("  pull_request:\n    types:\n      - opened\n      - edited\n")), ["edited-trigger"]);
   assert.deepEqual(codes("a.yml", wf("  pull_request:\n    types: [opened, synchronize]\n  issues:\n    types: [edited]\n")), []);
 });
+
+test("edited-trigger: quoted keys, flow maps and indentless lists", () => {
+  const wf = (on: string): string => `${on}\nconcurrency:\n  group: x\n${job()}`;
+  for (const on of [
+    "on:\n  'pull_request':\n    \"types\": ['opened', 'edited'] # comment",
+    "\"on\":\n  \"pull_request\": {types: [\"edited\"]}",
+    "on: {pull_request: {types: [opened, edited]}, issues: {types: [opened]}}",
+    "'on': {\"issues\": {types: [opened]}, 'pull_request': {'types': ['edited']}} # comment",
+    "on:\n  pull_request:\n    types:\n    - opened\n    - edited # comment",
+  ]) assert.deepEqual(codes("a.yml", wf(on)), ["edited-trigger"], on);
+  for (const on of [
+    "on: {pull_request: {types: [opened]}, issues: {types: [edited]}}",
+    "on:\n  'pull_request': {types: [opened]}\n  'issues': {types: [edited]}",
+    "on: {pull_request_target: {types: [edited]}, pull_request: {types: [opened]}}",
+    "on:\n  pull_request:\n    branches: [edited]\n    types: [opened] # edited",
+    "on:\n  issues:\n    types: [edited]",
+    "on:\n  pull_request:\n    types: [opened, not_edited]",
+    "on: {pull_request: {branches: ['types: [edited], comment # inside'], types: [opened]}}",
+  ]) assert.deepEqual(codes("a.yml", wf(on)), [], on);
+});
+
+test("long-serial-job: only actual background or parallel steps suppress the hint", () => {
+  const wf = (extra = ""): string => `on: push\njobs:\n  a:\n    timeout-minutes: 5\n    steps:\n${"      - run: echo ok\n".repeat(10)}${extra}`;
+  assert.deepEqual(codes("a.yml", wf()), ["long-serial-job"]);
+  assert.deepEqual(codes("a.yml", wf("        background: false\n")), ["long-serial-job"]);
+  assert.deepEqual(codes("a.yml", wf("      - background: false # no concurrency\n        run: echo done\n")), ["long-serial-job"]);
+  assert.deepEqual(codes("a.yml", wf("      - uses: example/tool@v1\n        with:\n          background: true\n")), ["long-serial-job"]);
+  assert.deepEqual(codes("a.yml", wf("      - run: |\n          background: true\n          parallel:\n")), ["long-serial-job"]);
+  assert.deepEqual(codes("a.yml", wf("        background: true # actual background step\n")), []);
+  assert.deepEqual(codes("a.yml", wf("      - background: true\n        run: echo done\n")), []);
+  assert.deepEqual(codes("a.yml", wf("      - parallel:\n          - run: echo x\n          - run: echo y\n")), []);
+});
