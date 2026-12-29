@@ -199,8 +199,9 @@ else
 fi
 
 TIMEOUT_SECS="${GROKBOT_TIMEOUT_SECS:-30}"
-[[ "$TIMEOUT_SECS" =~ ^[1-9][0-9]{0,2}$ ]] && ((TIMEOUT_SECS <= 300)) ||
+if [[ ! "$TIMEOUT_SECS" =~ ^[1-9][0-9]{0,2}$ ]] || ((TIMEOUT_SECS > 300)); then
   die "GROKBOT_TIMEOUT_SECS must be a whole number from 1 to 300"
+fi
 
 require_cmd curl
 require_cmd jq
