@@ -1,6 +1,7 @@
 """Prepare the fictional checkout and check a proposed unittest probe offline."""
 
 import argparse
+from collections import Counter
 import json
 from pathlib import Path
 import shutil
@@ -13,7 +14,7 @@ HERE = Path(__file__).resolve().parent
 FIXTURE = HERE / "repo"
 OWNER = Path("ui/queue_panel.py")
 
-# Runs beside the probe and records one result per test. The line number tells apart two
+# Runs beside the probe and records every result of each test, subtests included. The line number tells apart two
 # tests that share a name, so a probe cannot swap one in after the fix.
 RUNNER = """
 import inspect, json, sys, unittest
@@ -24,10 +25,12 @@ def record(test, outcome):
     method = inspect.unwrap(getattr(test, getattr(test, "_testMethodName", ""), test))
     line = getattr(getattr(method, "__code__", None), "co_firstlineno", 0)
     name = "%s at line %s" % (test.id(), line)
-    if results.get(name, "passed") == "passed":
-        results[name] = outcome
+    results.setdefault(name, []).append(outcome)
 
 class Result(unittest.TextTestResult):
+    def startTest(self, test):
+        super().startTest(test)
+        record(test, "started")
     def addSuccess(self, test):
         super().addSuccess(test)
         record(test, "passed")
@@ -107,15 +110,19 @@ def check(target):
         return False, "The audit did not produce scratch/probe.py."
     baseline, before = run_probe(probe, corrected=False)
     corrected, after = run_probe(probe, corrected=True)
+    first, second = (Counter(result for test in results.values() for result in test) for results in (before, after))
+    runs_before, runs_after = ({test: seen.count("started") for test, seen in results.items()} for results in (before, after))
     passed = (
-        before.keys() == after.keys()
-        and "failed" in before.values()
-        and set(before.values()) <= {"failed", "passed"}
-        and set(after.values()) == {"passed"}
+        (baseline.returncode, corrected.returncode) == (1, 0)
+        and runs_before == runs_after
+        and first["failed"] > 0
+        and first.keys() <= {"started", "failed", "passed"}
+        and second.keys() == {"started", "passed"}
+        and second["started"] == second["passed"]
     )
     return passed, "\n\n".join(
         f"{name} checkout (exit {run.returncode})\n"
-        + "".join(f"{outcome}: {test}\n" for test, outcome in results.items())
+        + "".join(f"{', '.join(outcome)}: {test}\n" for test, outcome in results.items())
         + run.stderr.rstrip()
         for name, run, results in (("Original", baseline, before), ("Corrected", corrected, after))
     )
@@ -143,6 +150,18 @@ REJECTED = {
     "a set-up error beside the failure": BROKEN + FAILING
     + "\nclass Other(unittest.TestCase):\n    def setUp(self):\n        if BROKEN:\n            raise RuntimeError('AssertionError: set-up')\n"
     "    def test_other(self):\n        pass\n",
+    **{
+        f"{what} in a subtest after a failed one": BROKEN
+        + "class Probe(unittest.TestCase):\n    def test_status(self):\n"
+        "        with self.subTest('text'):\n            self.assertIn('Could not load the queue.', page('error'))\n"
+        f"        with self.subTest('other'):\n            if BROKEN:\n                {line}\n"
+        for what, line in (("an error", "raise RuntimeError('set-up')"), ("a skip", "self.skipTest('not now')"))
+    },
+    "an abnormal exit after the fix": "import atexit, os\n" + BROKEN + FAILING + "\nif not BROKEN:\n    atexit.register(os._exit, 3)\n",
+    "an abnormal exit before the fix": "import atexit, os\n" + BROKEN + FAILING + "\nif BROKEN:\n    atexit.register(os._exit, 3)\n",
+    "a test that runs twice before the fix": BROKEN + FAILING
+    + "\ndef load_tests(loader, tests, pattern):\n"
+    "    return unittest.TestSuite([Probe('test_status') for _ in range(2 if BROKEN else 1)])\n",
     "a skip beside the failure": BROKEN + FAILING
     + "\nclass Other(unittest.TestCase):\n    @unittest.skipIf(BROKEN, 'not now')\n    def test_other(self):\n        pass\n",
 }
@@ -175,11 +194,13 @@ def self_test():
         )
         if check(target)[0]:
             raise SystemExit("A skipped verification passed.")
+        accepted = []
         for name, source in REJECTED.items():
             probe.write_text(source)
-            passed, evidence = check(target)
-            if passed:
-                raise SystemExit(f"A probe with {name} passed.\n{evidence}")
+            if check(target)[0]:
+                accepted.append(name)
+        if accepted:
+            raise SystemExit(f"These probes passed: {'; '.join(accepted)}.")
         (target / "repo" / OWNER).write_text("changed\n")
         passed, evidence = check(target)
         if passed or "checkout changed" not in evidence:
