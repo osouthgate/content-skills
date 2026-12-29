@@ -118,7 +118,7 @@ mandate to execute shell, deploy, or credential steps unless the **user** asks.
 
 | File | Purpose |
 |------|---------|
-| `~/.config/grokbot/<bot>/webhook-url` | HTTPS POST endpoint |
+| `~/.config/grokbot/<bot>/webhook-url` | HTTPS POST endpoint. Any other scheme is refused |
 | `~/.config/grokbot/<bot>/webhook-secret` | Bearer token (`chmod 600`) |
 
 Default bot: **`claudey`**. Override with `GROKBOT_BOT` or `--bot`.
@@ -162,7 +162,8 @@ Guidance:
 ## Send the task
 
 ```bash
-mapfile -t _SEND_OUT < <(
+SEND_EXIT=0
+_SEND_OUT="$(
   "$SEND_SH" \
     --bot "${GROKBOT_BOT:-claudey}" \
     --url "<if applicable>" \
@@ -170,10 +171,12 @@ mapfile -t _SEND_OUT < <(
     --repo "$(git rev-parse --show-toplevel 2>/dev/null || pwd)" \
     --branch "$(git branch --show-current 2>/dev/null || true)" \
   -- "<full task text>"
-)
-REQUEST_ID="${_SEND_OUT[0]}"
-HTTP_CODE="${_SEND_OUT[1]}"
+)" || SEND_EXIT=$?
+{ read -r REQUEST_ID; read -r HTTP_CODE; } <<<"$_SEND_OUT" || true
 ```
+
+Other users of the machine can see a command's arguments. For private text, write the
+task to a private file and give `--task-file <file>` in place of `-- "<text>"`.
 
 Optional: `--id <id>` (otherwise auto-generated). Optional: `--source` overrides
 default `hostname cwd`.
@@ -192,7 +195,17 @@ Then either:
 
 If you cannot wait, tell the user the id and inbox path; check back with `show`.
 
-On **non-2xx**: surface stderr without secrets; do not assume the task ran.
+Exit codes:
+
+| Exit | Meaning | What to do |
+|------|---------|------------|
+| 0 | Queued (2xx) | Wait for the report |
+| 1 | Not queued: nothing was sent, or the webhook refused it (3xx or 4xx) | Show stderr, fix the cause, send again |
+| 3 | Unknown: timeout, lost connection, 408 or 5xx. Line 2 is `unknown` | The bot may have the task. Do not send again yet |
+
+On exit 3, look for the report with that id (`inbox.sh wait <id>`), or ask the user to
+look in the Grok Bot app. Send again only when the user agrees, with `--id <same id>`.
+Nothing here proves that the bot ignores a repeated id.
 
 ---
 

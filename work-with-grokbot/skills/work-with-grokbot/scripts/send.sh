@@ -1,7 +1,9 @@
 #!/usr/bin/env bash
 # send.sh — queue a task on Grok Bot via the routine webhook.
 # On success prints the request id and HTTP status (two lines). Never prints the secret.
+# Exit codes: 0 queued, 1 not queued, 3 unknown (the bot may have the task).
 
+{ set +x; } 2>/dev/null # a shell trace would print the secret
 set -euo pipefail
 
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
@@ -19,13 +21,18 @@ EXTRA_CONTEXT=""
 EXTRA_SUCCESS=""
 EXTRA_SOURCE=""
 EXTRA_REPLY_TO=""
+TASK_FILE=""
+MOCK_URL=""
 
 usage() {
   cat <<'EOF' >&2
 Usage: send.sh [options] -- <task text>
        send.sh [options] <task text>
+       send.sh [options] --task-file FILE
 
 Options:
+  --task-file FILE      Read the task from a file (- for stdin). Other users of this machine
+                        can see a command's arguments, so use this for private text.
   --bot NAME            Bot folder under ~/.config/grokbot/ (default: claudey or GROKBOT_BOT)
   --id ID               Request id (default: generated UTC timestamp + random hex)
   --url URL             Optional url field in the JSON body (page or deploy to check)
@@ -37,6 +44,8 @@ Options:
   --source TEXT         Optional source label (default: "<hostname> <cwd>")
   --reply-to TEXT       Where the bot writes the result (default: the local inbox path).
                         For the courier route use: dropbox:/agent-courier/results/<id>.md
+  --mock URL            Test only: send to http://127.0.0.1:PORT with a made-up secret.
+                        The configured URL and secret are not read.
   -h, --help            Show this help
 
 Config (never commit these):
@@ -48,8 +57,15 @@ Payload always includes id, reply_to, and source. reply_to is the local inbox
 (~/.claude/grokbot-inbox/<bot>/) unless --reply-to is given. With --reply-to the
 bot is told to write the result there instead, and the literal <id> in the value
 is replaced by the request id (a value without <id> is refused).
-On success prints two lines: request id, then HTTP status code.
-A 2xx means queued; the bot writes the report to the reply_to place.
+The webhook URL must be HTTPS. A redirect is not followed. The request stops after
+GROKBOT_TIMEOUT_SECS seconds (default 30, 1 to 300).
+
+Exit 0: queued (2xx). Prints two lines: request id, then HTTP status code. The bot
+        writes the report to the reply_to place.
+Exit 1: not queued. Nothing was sent, or the webhook refused it (3xx or 4xx).
+Exit 3: unknown (timeout, lost connection, 408 or 5xx). Prints two lines: request id,
+        then "unknown". The bot may have the task. Look for its report first. If you
+        send again, use --id with the same id.
 EOF
 }
 
@@ -119,6 +135,16 @@ while [[ $# -gt 0 ]]; do
       EXTRA_REPLY_TO="$2"
       shift 2
       ;;
+    --task-file)
+      [[ $# -ge 2 ]] || die "--task-file requires a value"
+      TASK_FILE="$2"
+      shift 2
+      ;;
+    --mock)
+      [[ $# -ge 2 ]] || die "--mock requires a value"
+      MOCK_URL="$2"
+      shift 2
+      ;;
     -h | --help)
       usage
       exit 0
@@ -138,12 +164,20 @@ while [[ $# -gt 0 ]]; do
   esac
 done
 
-if [[ ${#TASK_ARGS[@]} -eq 0 ]]; then
+if [[ -n "$TASK_FILE" ]]; then
+  [[ ${#TASK_ARGS[@]} -eq 0 ]] || die "give the task text or --task-file, not both"
+  if [[ "$TASK_FILE" == "-" ]]; then
+    TASK="$(cat)"
+  else
+    [[ -r "$TASK_FILE" && ! -d "$TASK_FILE" ]] || die "cannot read the task file: ${TASK_FILE}"
+    TASK="$(cat -- "$TASK_FILE")"
+  fi
+elif [[ ${#TASK_ARGS[@]} -eq 0 ]]; then
   usage
   die "task text is required"
+else
+  TASK="${TASK_ARGS[*]}"
 fi
-
-TASK="${TASK_ARGS[*]}"
 [[ -n "${TASK//[[:space:]]/}" ]] || die "task text is required"
 
 if [[ -z "$REQUEST_ID" ]]; then
@@ -164,10 +198,21 @@ else
   REPLY_TO="$(grokbot_reply_to "$BOT")"
 fi
 
+TIMEOUT_SECS="${GROKBOT_TIMEOUT_SECS:-30}"
+[[ "$TIMEOUT_SECS" =~ ^[1-9][0-9]{0,2}$ ]] && ((TIMEOUT_SECS <= 300)) ||
+  die "GROKBOT_TIMEOUT_SECS must be a whole number from 1 to 300"
+
 require_cmd curl
 require_cmd jq
 
 CONFIG_DIR="${HOME}/.config/grokbot/${BOT}"
+
+if [[ -n "$MOCK_URL" ]]; then
+  [[ "$MOCK_URL" =~ ^http://127\.0\.0\.1:[0-9]+(/[^[:space:][:cntrl:]]*)?$ ]] ||
+    die "--mock takes http://127.0.0.1:PORT only"
+  WEBHOOK_URL="$MOCK_URL"
+  WEBHOOK_SECRET="mock-secret"
+fi
 
 if [[ -z "$WEBHOOK_URL" ]]; then
   WEBHOOK_URL="$(read_config_file "${CONFIG_DIR}/webhook-url" "webhook URL")"
@@ -179,47 +224,81 @@ fi
 [[ -n "$WEBHOOK_URL" ]] || die "webhook URL is empty"
 [[ -n "$WEBHOOK_SECRET" ]] || die "webhook secret is empty"
 
-# shellcheck disable=SC2016
-BODY="$(
-  jq -n \
-    --arg id "$REQUEST_ID" \
-    --arg task "$TASK" \
-    --arg reply_to "$REPLY_TO" \
-    --arg source "$EXTRA_SOURCE" \
-    --arg url "$EXTRA_URL" \
-    --arg repo "$EXTRA_REPO" \
-    --arg branch "$EXTRA_BRANCH" \
-    --arg context "$EXTRA_CONTEXT" \
-    --arg success_criteria "$EXTRA_SUCCESS" \
-    '{
-      id: $id,
-      task: $task,
-      reply_to: $reply_to,
-      source: $source
-    }
-    + (if $url != "" then {url: $url} else {} end)
-    + (if $repo != "" then {repo: $repo} else {} end)
-    + (if $branch != "" then {branch: $branch} else {} end)
-    + (if $context != "" then {context: $context} else {} end)
-    + (if $success_criteria != "" then {success_criteria: $success_criteria} else {} end)'
-)"
+if [[ -n "$MOCK_URL" ]]; then
+  # A proxy setting must not carry the mock request to another machine.
+  TRANSPORT=(--proto '=http' --noproxy '*')
+else
+  # No user name in the URL: it can hide the real host.
+  [[ "$WEBHOOK_URL" =~ ^[Hh][Tt][Tt][Pp][Ss]://[^/?#@[:space:][:cntrl:]]+([/?#][^[:space:][:cntrl:]]*)?$ ]] ||
+    die "the webhook URL must be one https:// URL with no user name or spaces. Nothing was sent."
+  TRANSPORT=(--proto '=https')
+fi
+[[ ! "$WEBHOOK_SECRET" =~ [[:cntrl:]] ]] || die "the webhook secret has a line break or control character. Nothing was sent."
+
+# Other users can see a program's arguments. So the text goes to jq, and the URL and the secret go to curl, on stdin.
+json_field() {
+  [[ -n "$2" ]] || return 0
+  printf ',"%s":' "$1"
+  printf '%s' "$2" | jq -Rs .
+}
+
+curl_quoted() {
+  local value="${1//\\/\\\\}"
+  printf '%s = "%s"\n' "$2" "${value//\"/\\\"}"
+}
+
+curl_config() {
+  curl_quoted "$WEBHOOK_URL" url
+  curl_quoted "Authorization: Bearer ${WEBHOOK_SECRET}" header
+}
 
 TMP_BODY="$(mktemp)"
 trap 'rm -f "$TMP_BODY"' EXIT
-printf '%s' "$BODY" >"$TMP_BODY"
+{
+  printf '{"id":"%s"' "$REQUEST_ID"
+  json_field task "$TASK"
+  json_field reply_to "$REPLY_TO"
+  json_field source "$EXTRA_SOURCE"
+  json_field url "$EXTRA_URL"
+  json_field repo "$EXTRA_REPO"
+  json_field branch "$EXTRA_BRANCH"
+  json_field context "$EXTRA_CONTEXT"
+  json_field success_criteria "$EXTRA_SUCCESS"
+  printf '}'
+} >"$TMP_BODY"
 
+echo "send.sh: sending request ${REQUEST_ID}" >&2
+
+# -q (it must be first) ignores the user's curl settings. No -L: a redirect is an answer, not a new address.
+CURL_EXIT=0
 HTTP_CODE="$(
-  curl -sS -o /dev/null -w '%{http_code}' \
-    -X POST "$WEBHOOK_URL" \
-    -H "Authorization: Bearer ${WEBHOOK_SECRET}" \
+  curl -q --config - --silent --globoff "${TRANSPORT[@]}" \
+    --connect-timeout 10 --max-time "$TIMEOUT_SECS" \
+    -o /dev/null -w '%{http_code}' \
     -H "Content-Type: application/json" \
-    --data-binary @"$TMP_BODY"
-)"
+    --data-binary @"$TMP_BODY" < <(curl_config)
+)" || CURL_EXIT=$?
 
-if [[ "$HTTP_CODE" =~ ^2 ]]; then
-  printf '%s\n' "$REQUEST_ID"
-  printf '%s\n' "$HTTP_CODE"
-  exit 0
-fi
+case "$HTTP_CODE" in
+  2??)
+    printf '%s\n' "$REQUEST_ID" "$HTTP_CODE"
+    exit 0
+    ;;
+  408) ;;
+  3?? | 4??)
+    die "webhook returned HTTP ${HTTP_CODE} (expected 2xx). Request ${REQUEST_ID} was not queued."
+    ;;
+  5??) ;;
+  *)
+    case "$CURL_EXIT" in
+      # curl stopped before it could send: bad option or URL, name lookup, connection, TLS.
+      1 | 2 | 3 | 4 | 5 | 6 | 7 | 35 | 60 | 77)
+        die "no connection to the webhook (curl exit ${CURL_EXIT}). Nothing was sent, so request ${REQUEST_ID} was not queued."
+        ;;
+    esac
+    ;;
+esac
 
-die "webhook returned HTTP ${HTTP_CODE} (expected 2xx). Task was not queued."
+printf '%s\n' "$REQUEST_ID" unknown
+echo "send.sh: the result of request ${REQUEST_ID} is unknown (HTTP ${HTTP_CODE:-000}, curl exit ${CURL_EXIT}). The bot may have the task. Look for its report before you send again, and then use --id ${REQUEST_ID}." >&2
+exit 3
