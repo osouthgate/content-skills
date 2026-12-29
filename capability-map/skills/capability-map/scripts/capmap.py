@@ -1,8 +1,11 @@
 #!/usr/bin/env python3
 """Capability map: .feature rules, their proof, and a check. Standard library only."""
-import argparse, datetime, hashlib, json, pathlib, re, shlex, subprocess, sys
+import argparse, datetime, hashlib, json, pathlib, re, shlex, subprocess, sys, tempfile
 
 ID = re.compile(r"^[A-Za-z0-9._-]+$")
+KIND = r"(?:tests?|specs?|examples?|scenarios?|passed|passing)\b"
+NO_TESTS = re.compile(rf"(?<![\d.,])0 {KIND}|\btests 0\b|\bcollected 0 items|\bno tests? (?:ran|found|to run|files?)", re.I)
+SOME_TESTS = re.compile(rf"(?<![\d.,])[1-9]\d* {KIND}|\btests [1-9]", re.I)
 
 
 def parse(text, path):
@@ -45,7 +48,8 @@ def parse(text, path):
         ids = [t[4:] for t in r["tags"] if t.startswith("@id:")]
         if len(ids) != 1 or not ID.match(ids[0]) or ids[0] in found:
             raise SystemExit(f"{path}: rule '{r['title']}' needs one unique @id:<name> tag")
-        body = "\n".join(sorted(r["tags"]) + shared + r["lines"])
+        # @planned is a state, not words: it goes when the rule is built.
+        body = "\n".join(sorted(t for t in r["tags"] if t != "@planned") + shared + r["lines"])
         found[ids[0]] = {"title": r["title"], "tags": r["tags"],
                          "words": hashlib.sha256(body.encode()).hexdigest()[:16]}
     return found
@@ -102,8 +106,50 @@ def proofs_at(ref, root):
 def no_op(command):
     """The obvious commands that pass and test nothing. It cannot catch them all."""
     name = pathlib.PurePath(command[0]).name
-    return name in ("true", ":") or (name.startswith(("python", "node")) and command[1:2] in (["-c"], ["-e"])
-                                     and command[2:] in (["pass"], [""]))
+    return (name in ("", "true", ":")
+            or (name.startswith(("python", "node")) and command[1:2] in (["-c"], ["-e"]) and command[2:] in (["pass"], [""]))
+            or (name in ("sh", "bash", "dash", "zsh") and command[1:2] == ["-c"]
+                and "".join(command[2:3]).strip() in ("", "true", ":", "exit", "exit 0")))
+
+
+def run(command, out):
+    """The exit code, and whether the output says that no test ran. A temporary file, so a left-over child cannot block."""
+    with tempfile.TemporaryFile() as output:
+        try:
+            code = subprocess.run(command, stdout=output, stderr=subprocess.STDOUT).returncode
+        except OSError as error:
+            print(error, file=sys.stderr)
+            return 1, False
+        output.seek(0)
+        text = output.read().decode("utf-8", "replace")
+    out.write(text)
+    out.flush()
+    plain = re.sub(r"\x1b\[[0-9;]*m", "", text)
+    return code, bool(NO_TESTS.search(plain)) and not SOME_TESTS.search(plain)
+
+
+def agreed(rules):
+    return {key: rule for key, rule in rules.items() if "@draft" not in rule["tags"]}
+
+
+def changes(before, after):
+    """Each change of the agreed rules, with the approval that is valid for this exact change only."""
+    before, after = agreed(before), agreed(after)
+    for key in sorted(before.keys() | after.keys()):
+        old, new = before.get(key), after.get(key)
+        if not old:
+            what = "new agreed rule"
+        elif not new:
+            what = "agreed rule removed"
+        elif old["words"] != new["words"]:
+            what = "agreed rule changed"
+        elif "@planned" in new["tags"] and "@planned" not in old["tags"]:
+            what = "agreed rule marked @planned again, so it needs no proof"
+        else:
+            continue
+        states = [f"{r['words']} {'@planned' in r['tags']}" if r else "none" for r in (old, new)]
+        # A GitHub label has room for 34 characters of the id. The words have the full id, so the digest does too.
+        yield key, what, f"rule:{key[:34]}@{hashlib.sha256(' > '.join(states).encode()).hexdigest()[:10]}"
 
 
 def tag(rule, name, default=None):
@@ -120,13 +166,17 @@ def load_proofs(store):
         return {}
     try:
         proofs = json.loads(store.read_text(encoding="utf-8"))
-        for proof in proofs.values():
+        for key, proof in proofs.items():
             datetime.date.fromisoformat(proof["date"])
             proof["words"]
+            # Match the exclusive choice in prove, even for a manually edited or cached proof.
+            if ("file" in proof) == ("run" in proof):
+                raise ValueError(f"{key}: proof must have exactly one of run or file")
             if "file" in proof:
-                proof["file"] + ""
+                if not isinstance(proof["file"], str) or not proof["file"]:
+                    raise ValueError(f"{key}: file is not a non-empty path")
             elif not (isinstance(proof["run"], list) and proof["run"] and all(isinstance(part, str) for part in proof["run"])):
-                raise ValueError("run is not a command")
+                raise ValueError(f"{key}: run is not a command")
     except (ValueError, KeyError, TypeError, AttributeError) as error:
         raise SystemExit(f"{store} is not valid ({error!r}); restore it from git, then run prove again")
     return proofs
@@ -142,11 +192,17 @@ def problems(rules, proofs, today):
         if sla and not re.search(r"\d", rule["title"]):
             yield key, "SLA has no number in its words"
         proof = proofs.get(key)
+        if "@planned" in rule["tags"]:
+            if proof:
+                yield key, "has proof, so remove @planned"
+            continue
         if not proof:
             yield key, "no proof"
             continue
         if proof["words"] != rule["words"]:
             yield key, "stale: the words changed after the proof"
+        if "run" in proof and no_op(proof["run"]):
+            yield key, f"the proof command tests nothing: {shlex.join(proof['run'])}"
         if "file" in proof:
             if not pathlib.Path(proof["file"]).is_file():
                 yield key, f"proof file is missing: {proof['file']}"
@@ -167,7 +223,7 @@ def main(argv=None):
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--root", default="features", type=pathlib.Path)
     sub = parser.add_subparsers(dest="verb", required=True)
-    lister = sub.add_parser("list", help="list [word]: rules whose file path or id has the word")
+    lister = sub.add_parser("list", help="list [word]: rules with the word in their file path, id or title")
     lister.add_argument("word", nargs="?", default="")
     prove = sub.add_parser("prove", help="prove <id> -- <command>, or prove <id> --file <report>")
     prove.add_argument("id")
@@ -177,7 +233,9 @@ def main(argv=None):
     check = sub.add_parser("check")
     check.add_argument("--cached", action="store_true", help="trust proof.json; do not run the proof commands")
     check.add_argument("--base", help="fail if an agreed rule changed since this git ref")
-    check.add_argument("--approved", action="store_true", help="the owner approved those changes")
+    check.add_argument("--approved", action="store_true", help="the owner approved all those changes")
+    check.add_argument("--approve", action="append", default=[], metavar="rule:ID@DIGEST",
+                       help="the owner approved this one change; the check prints the value")
     for command in (lister, check):
         command.add_argument("--json", action="store_true", help="print one JSON object")
     args = parser.parse_args(argv)
@@ -194,9 +252,10 @@ def main(argv=None):
         for key, why in problems(rules, proofs, today):
             bad.setdefault(key, why)
         word = args.word.lower()
-        found = [{"id": key, "state": "draft" if "@draft" in rule["tags"] else bad.get(key, "proven"),
+        found = [{"id": key, "state": "draft" if "@draft" in rule["tags"] else bad.get(
+                      key, "planned" if "@planned" in rule["tags"] else "proven"),
                   "title": rule["title"], "path": rule["path"]}
-                 for key, rule in rules.items() if word in key.lower() or word in rule["path"].lower()]
+                 for key, rule in rules.items() if any(word in text.lower() for text in (key, rule["path"], rule["title"]))]
         if args.json:
             print(json.dumps({"rules": found}))
         else:
@@ -213,11 +272,9 @@ def main(argv=None):
             raise SystemExit(f"no file {args.file}")
         if args.command and no_op(args.command):
             raise SystemExit(f"{shlex.join(args.command)} tests nothing; give the command of a real test")
-        try:
-            code = subprocess.run(args.command).returncode if args.command else 0
-        except OSError as error:
-            print(error, file=sys.stderr)
-            code = 1
+        code, empty = run(args.command, sys.stdout) if args.command else (0, False)
+        if empty and not code:
+            raise SystemExit(f"{args.id}: the command ran no tests, so nothing was recorded")
         if code:
             print(f"{args.id}: the command failed, so nothing was recorded", file=sys.stderr)
             return 1
@@ -234,6 +291,8 @@ def main(argv=None):
         proofs = {key: value for key, value in proofs.items() if key in rules}
         store.write_text(json.dumps(proofs, indent=2, sort_keys=True) + "\n", encoding="utf-8")
         print(f"{args.id}: proof recorded")
+        if "@planned" in rules[args.id]["tags"]:
+            print(f"{args.id}: now remove @planned from the rule")
         return 0
 
     failed = [f"{key}: {why}" for key, why in problems(rules, proofs, today)]
@@ -244,36 +303,33 @@ def main(argv=None):
             old = before.get(key)
             if old and key in rules and (old.get("run"), old.get("file")) != (proof.get("run"), proof.get("file")):
                 notes.append(f"{key}: the proof was replaced since {args.base}; read it in review")
-        for key, old in rules_at(args.base, args.root).items():
-            if "@draft" in old["tags"] or rules.get(key, {}).get("words") == old["words"]:
-                continue
-            line = f"{key}: agreed rule {'changed' if key in rules else 'removed'}"
-            if args.approved:
-                notes.append(f"{line} (approved by the owner)")
+        for key, what, approval in changes(rules_at(args.base, args.root), rules):
+            if args.approved or approval in args.approve:
+                notes.append(f"{key}: {what} (approved by the owner)")
             else:
-                failed.append(f"{line}; the owner must approve this")
+                failed.append(f"{key}: {what}; the owner must approve this: {approval}")
     if not args.cached:
-        commands = {tuple(p["run"]) for k, p in proofs.items() if k in rules and "run" in p}
+        # problems() has already reported known no-op proofs; never execute them.
+        commands = {tuple(p["run"]) for k, p in proofs.items() if k in rules and "run" in p and not no_op(p["run"])}
         for command in sorted(commands):
             print(f"$ {shlex.join(command)}", file=sys.stderr, flush=True)
             # With --json, stdout holds only the result.
-            try:
-                code = subprocess.run(command, stdout=sys.stderr if args.json else None).returncode
-            except OSError as error:
-                print(error, file=sys.stderr)
-                code = 1
-            if code:
-                failed.append(f"proof command failed: {shlex.join(command)}")
-    agreed = sum("@draft" not in r["tags"] for r in rules.values())
+            code, empty = run(command, sys.stderr if args.json else sys.stdout)
+            if code or empty:
+                failed.append(f"proof command {'failed' if code else 'ran no tests'}: {shlex.join(command)}")
+    count = len(agreed(rules))
+    planned = sum("@planned" in rule["tags"] for rule in agreed(rules).values())
+    if planned:
+        notes.append(f"{planned} planned rule{' has' if planned == 1 else 's have'} no proof yet")
     if args.json:
-        print(json.dumps({"rules": len(rules), "agreed": agreed, "problems": failed, "notes": notes}))
+        print(json.dumps({"rules": len(rules), "agreed": count, "problems": failed, "notes": notes}))
     else:
         for line in notes + failed:
             print(line)
-        print(f"{len(rules)} rules, {agreed} agreed, {len(failed)} problems")
-        if not agreed:
+        print(f"{len(rules)} rules, {count} agreed, {len(failed)} problems")
+        if not count:
             print("no agreed rule yet, so there is nothing to pass: remove @draft from a rule the person agreed")
-    return 1 if failed or not agreed else 0
+    return 1 if failed or not count else 0
 
 
 if __name__ == "__main__":
