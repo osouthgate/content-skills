@@ -28,6 +28,7 @@ answer, because they find less.
 **can-it-fail**
 - Count what ran. Zero is a failure.
 - See the check fail once. A skip or a retry until green is not a pass.
+- Take away the input that it compares with. It must fail, not only warn.
 
 **agent-ready**
 - In a fresh clone, follow the guide: install, start, test. Note what fails.
