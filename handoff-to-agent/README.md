@@ -64,6 +64,17 @@ ln -s /path/to/content-skills/handoff-to-agent/skills/handoff-to-agent \
 Only you can open these files (folders `0700`, files `0600`). Each handoff is a new
 file. Handoffs from version 0.1 stay in `<repo-name>/`.
 
+The script writes nothing if `~/.local` or `~/.local/share` is a symlink, or if another user
+owns or could write to a folder above the handoffs. It does not change the mode of those
+folders. A sticky folder such as `/tmp` is accepted, if root or you own it. A link in the
+path to your home folder is also accepted, if root or you own it. Your home folder must exist.
+
+A folder that its group can write to is accepted only on Linux, and only if it has no ACL
+and the group is your own, with no other user in it. In a sandbox that hides root, the
+script cannot see which hidden user owns a folder. It accepts such a folder only if group
+and others cannot write to it. It refuses a link of a hidden user in the path to
+your home folder. If root owns that link, set `HOME` to the real path.
+
 ## Herdr spawn (after you confirm)
 
 1. Prefer `herdr-app do tab.new … --task "…"` when the window is available.
