@@ -210,6 +210,55 @@ class MonitorTests(unittest.TestCase):
                 with m.lock(root):
                     pass
 
+    def daily(self, root):
+        path = self.file([self.event("hook_error")])
+        with contextlib.redirect_stdout(io.StringIO()) as out:
+            code = m.main(["scan", "--input", str(path), "--daily", "--state-dir", str(root)])
+        return code, json.loads(out.getvalue())
+
+    def test_no_run_or_repair_touches_a_file_with_a_second_hard_link(self):
+        for number, name in enumerate(("state.json", "latest.json", ".session-monitor-owner", "lock")):
+            with self.subTest(name=name):
+                root = self.root / ("state%d" % number); m.private_root(root, create=True)
+                other = self.root / ("other%d" % number)
+                other.write_text(m.MARKER if name == ".session-monitor-owner" else '{"v": 1, "sources": {}}')
+                other.chmod(0o644)
+                before = other.read_bytes()
+                (root / name).unlink(missing_ok=True)
+                os.link(other, root / name)
+                self.assertEqual(self.daily(root)[0], 2)
+                for action in ("tighten-permissions", "reset-checkpoint"):
+                    with self.assertRaises(ValueError):
+                        m.repair(root, action, apply=True, expect=m.repair(root, action)["expect"])
+                self.assertEqual(other.read_bytes(), before)
+                self.assertEqual(other.stat().st_mode & 0o777, 0o644)
+
+    def test_a_state_folder_open_to_others_is_refused_until_an_approved_repair(self):
+        root = self.root / "state"; m.private_root(root, create=True)
+        for mode in (0o770, 0o757, 0o755):
+            with self.subTest(mode=oct(mode)):
+                root.chmod(mode)
+                code, report = self.daily(root)
+                self.assertEqual(code, 2)
+                self.assertIn("tighten-permissions", report["reason"])
+                self.assertFalse((root / "state.json").exists())
+                with self.assertRaises(ValueError):
+                    m.repair(root, "reset-checkpoint")
+                self.assertEqual(root.stat().st_mode & 0o777, mode)
+        (root / ".session-monitor-owner").chmod(0o644)
+        plan = m.repair(root, "tighten-permissions")
+        self.assertEqual(root.stat().st_mode & 0o777, 0o755)
+        m.repair(root, "tighten-permissions", apply=True, expect=plan["expect"])
+        self.assertEqual(root.stat().st_mode & 0o777, 0o700)
+        self.assertEqual((root / ".session-monitor-owner").stat().st_mode & 0o777, 0o600)
+        self.assertEqual(self.daily(root)[0], 0)
+
+    def test_a_hard_linked_input_can_still_be_read(self):
+        path = self.file([self.event("hook_error")])
+        os.link(path, self.root / "copy.jsonl")
+        scanner = m.Scan({"v": 1, "sources": {}}); scanner.jsonl(path)
+        self.assertEqual(scanner.counts, {"hook_error": 1})
+
 
 if __name__ == "__main__":
     unittest.main()
