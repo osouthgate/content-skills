@@ -20,6 +20,7 @@ import subprocess
 import sys
 from datetime import datetime, timezone
 from pathlib import Path
+from typing import BinaryIO
 
 try:
     import grp
@@ -234,23 +235,41 @@ def handoff_dir(cwd: Path, slug: str) -> tuple[Path, int | None]:
     return handoffs_folder(f"{slug}-{identity}")
 
 
+def open_regular(path: Path) -> BinaryIO:
+    """Open a file by name, but never wait for a pipe or follow a link: the name can be another thing by now."""
+    flags = os.O_RDONLY | sum(getattr(os, flag, 0) for flag in ("O_NONBLOCK", "O_NOFOLLOW", "O_BINARY"))
+    file = os.fdopen(os.open(path, flags), "rb")
+    if not stat.S_ISREG(os.fstat(file.fileno()).st_mode):
+        file.close()
+        raise OSError(f"{path} is not a normal file")
+    return file
+
+
 def check_published(path: Path, made: os.stat_result, data: bytes) -> None:
     """Stop unless the path that we are about to print is the file that we made, with the same text.
     The file goes through a folder descriptor, so it is somewhere else if the folder was moved."""
     try:
-        with path.open("rb") as file:
-            same = os.path.samestat(os.fstat(file.fileno()), made) and file.read() == data
+        with open_regular(path) as file:
+            same = os.path.samestat(os.fstat(file.fileno()), made) and file.read(len(data) + 1) == data
     except OSError:
         same = False
     if not same or os.path.realpath(path) != str(path):
         raise SystemExit(f"{path} is not the file that was written. It or its folder was moved or changed during the run.")
 
 
+def where_is(folder: int | None, path: Path) -> Path:
+    """The path of a file in the open folder now. Only Linux can say this after the folder was moved."""
+    try:
+        return Path(os.readlink(f"/proc/self/fd/{folder}")) / path.name
+    except OSError:
+        return path
+
+
 def write_new(path: Path, folder: int | None, body: str = "") -> str:
-    """Write a new file in the open folder, readable by this user only. Return its SHA-256."""
+    """Write a new file in the open folder, readable by this user only. Return its SHA-256.
+    After a failure the file stays: no check can prove that another program did not change it."""
     data = body.encode("utf-8")
-    name = name_in(folder, path)
-    fd = os.open(name, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600, dir_fd=folder)
+    fd = os.open(name_in(folder, path), os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600, dir_fd=folder)
     made = os.fstat(fd)
     try:
         with os.fdopen(fd, "wb") as out:
@@ -259,11 +278,11 @@ def write_new(path: Path, folder: int | None, body: str = "") -> str:
             os.fsync(out.fileno())  # the draft is removed after this, so the file must be on the disk
         check_published(path, made, data)
     except BaseException:
-        try:
-            if os.path.samestat(os.stat(name, dir_fd=folder, follow_symlinks=False), made):
-                os.unlink(name, dir_fd=folder)
-        except OSError as error:
-            print(f"An incomplete file could not be removed from the handoff folder: {error}", file=sys.stderr)
+        print(
+            f"Do not use {where_is(folder, path)}: it can be incomplete or changed. It was not deleted, "
+            "because another program could have written to it. Look at it, then delete it if you do not need it.",
+            file=sys.stderr,
+        )
         raise
     return hashlib.sha256(data).hexdigest()
 
@@ -314,14 +333,21 @@ def load_payload(source: str | None) -> tuple[dict, Path | None, tuple[int, ...]
 
 def remove_draft(draft: Path, identity: tuple[int, ...]) -> None:
     """Remove the draft that was read. A file that changed or took its place since then stays."""
+    # Move it to a name that no other program knows before the check, so that the file that we check is the
+    # file that we delete.
+    taken = draft.with_name(f".{draft.stem}-{secrets.token_hex(8)}.old")
     try:
-        if file_identity(draft.lstat()) == identity:
-            draft.unlink()
-            return
-        reason = "it changed after it was read"
+        draft.rename(taken)
     except OSError as error:
-        reason = str(error)
-    print(f"The payload draft {draft} was not removed: {reason}.", file=sys.stderr)
+        print(f"The payload draft {draft} was not removed: {error}.", file=sys.stderr)
+        return
+    try:
+        if file_identity(taken.lstat()) != identity:
+            os.link(taken, draft, follow_symlinks=False)  # put it back, but never over a newer file
+            print(f"The payload draft {draft} was not removed: it changed after it was read.", file=sys.stderr)
+        taken.unlink()
+    except (OSError, NotImplementedError) as error:  # NotImplementedError: no such link on this system
+        print(f"A payload draft was not removed. It is in {taken}: {error}.", file=sys.stderr)
 
 
 def as_block(value) -> str:

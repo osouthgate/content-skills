@@ -10,12 +10,15 @@ from __future__ import annotations
 import argparse
 import hashlib
 import json
+import os
 import re
 import shlex
 import shutil
 import subprocess
 import sys
 from pathlib import Path
+
+from write_handoff import open_regular
 
 TARGETS = {
     "cursor": "agent",
@@ -106,9 +109,13 @@ def sanitize_name(name: str) -> str:
 def read_verified(handoff_file: str, sha256: str) -> tuple[Path, bytes]:
     """Read the file once, and return the text only if it is the file that was written."""
     path = Path(handoff_file).expanduser().absolute()
-    if path.is_symlink() or not path.is_file():
-        raise SystemExit(f"Handoff file not found, or it is a symlink: {path}")
-    data = path.read_bytes()
+    if path.is_symlink():
+        raise SystemExit(f"The handoff file is a symlink: {path}")
+    try:
+        with open_regular(path) as file:
+            data = file.read(os.fstat(file.fileno()).st_size + 1)  # a file that grows is not read without end
+    except OSError as error:
+        raise SystemExit(f"The handoff file cannot be read: {error}")
     if hashlib.sha256(data).hexdigest() != sha256.lower():
         raise SystemExit(
             f"{path} is not the file with that hash. It changed after it was written, or the path is wrong. "

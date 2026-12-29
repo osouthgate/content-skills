@@ -133,7 +133,7 @@ class HandoffTest(unittest.TestCase):
     def write(self, payload, *more, code="import runpy, sys; sys.argv = sys.argv[1:]; runpy.run_path(sys.argv[0], run_name='__main__')"):
         return subprocess.run([sys.executable, "-c", code, str(SCRIPTS / "write_handoff.py"), "--target", "codex",
                                "--cwd", str(self.tmp), "--payload", str(payload), *more],
-                              env=self.env, text=True, capture_output=True)
+                              env=self.env, text=True, capture_output=True, timeout=20)
 
     def test_a_draft_is_private_and_goes_only_when_the_handoff_is_saved(self):
         payload = self.new_payload()
@@ -151,12 +151,13 @@ class HandoffTest(unittest.TestCase):
                 self.assertNotEqual(run.returncode, 0)
                 self.assertEqual(payload.read_text(), text)
                 self.assertIn(str(payload), run.stderr)
-                self.assertEqual(list(self.root.glob("*/*.md")), [])
+                for file in self.root.glob("*/*.md"):
+                    self.assertIn(str(file), run.stderr, "an unfinished file must be named")
         payload.write_text(good)
         run = self.write(payload)
         self.assertEqual(run.returncode, 0, run.stderr)
         self.assertFalse(payload.exists())
-        self.assertIn("the only draft", next(self.root.glob("*/*.md")).read_text())
+        self.assertIn("the only draft", Path(re.search(r"^HANDOFF_FILE=(.*)$", run.stdout, re.M)[1]).read_text())
 
     def test_only_the_draft_that_was_read_is_removed(self):
         payload = self.new_payload()
@@ -166,6 +167,14 @@ class HandoffTest(unittest.TestCase):
                "sys.argv = sys.argv[1:]\nrunpy.run_path(sys.argv[0], run_name='__main__')"
         self.assertEqual(self.write(payload, code=swap).returncode, 0)
         self.assertEqual(payload.read_text(), "newer draft")
+        # A new draft that is saved at the very moment of the removal.
+        payload.write_text('{"summary": "read"}')
+        late = "import os, pathlib, runpy, sys\nreal = pathlib.Path.unlink\ndef swap(self, *a, **k):\n    p = sys.argv[sys.argv.index('--payload') + 1]\n" \
+               "    open(p + '.new', 'w').write('later draft'); os.replace(p + '.new', p)\n    real(self, *a, **k)\npathlib.Path.unlink = swap\n" \
+               "sys.argv = sys.argv[1:]\nrunpy.run_path(sys.argv[0], run_name='__main__')"
+        self.assertEqual(self.write(payload, code=late).returncode, 0)
+        self.assertEqual(payload.read_text(), "later draft")
+        self.assertEqual(list(payload.parent.iterdir()), [payload])
         mine = self.tmp / "mine.json"
         mine.write_text('{"summary": "ok"}')
         self.assertEqual(self.write(mine).returncode, 0)
@@ -344,7 +353,10 @@ class HandoffTest(unittest.TestCase):
                 ("link", "secrets.token_hex", f"{move}; os.symlink({str(moved)!r}, {str(folder)!r})"),
                 ("replaced", "os.fsync", f"{other}open(f + '.new', 'w').write('not ours'); os.replace(f + '.new', f)"),
                 ("copied", "os.fsync", f"{other}open(f + '.new', 'w').write(open(f).read()); os.replace(f + '.new', f)"),
-                ("edited", "os.fsync", f"{other}open(f, 'a').write('more')")):
+                ("pipe", "os.fsync", f"{other}os.unlink(f); os.mkfifo(f)"),
+                ("edited", "os.fsync", f"{other}open(f, 'a').write('canary')"),
+                # Too large to read into memory, and it uses no disk space.
+                ("edited, very large", "os.fsync", f"{other}open(f, 'a').write('canary'); os.truncate(f, 1 << 40)")):
             with self.subTest(case):
                 payload = self.new_payload()
                 payload.write_text(text)
@@ -358,7 +370,14 @@ class HandoffTest(unittest.TestCase):
                     folder.unlink() if folder.is_symlink() else folder.rmdir() if folder.exists() else None
                     moved.rename(folder)
                 left = [file for file in folder.iterdir() if file != path]
-                self.assertEqual(len(left), case in ("replaced", "copied"), "only our own file is removed")
+                self.assertEqual(len(left), 1, "a file that changed or moved can be the work of another program, so it stays")
+                self.assertIn(left[0].name, run.stderr)
+                if case == "pipe":
+                    self.assertTrue(left[0].is_fifo())
+                else:
+                    with left[0].open() as file:
+                        start = file.read(5000)
+                    self.assertIn({"replaced": "not ours", "edited": "canary", "edited, very large": "canary"}.get(case, "the only draft"), start)
                 self.assertTrue(path.exists())
                 self.assertEqual(self.write(payload).returncode, 0, "the same draft works when the folder is back")
                 self.assertFalse(payload.exists())
@@ -391,8 +410,11 @@ class HandoffTest(unittest.TestCase):
         late = subprocess.run(read, shell=True, env=env, text=True, capture_output=True)
         self.assertNotEqual(late.returncode, 0)
         self.assertNotIn("changed after the launch", late.stdout + late.stderr)
+        path.unlink()
+        os.mkfifo(path)
+        self.assertNotEqual(subprocess.run(read, shell=True, env=env, capture_output=True, timeout=20).returncode, 0)
         log.unlink()
-        run = subprocess.run(launch, env=env, text=True, capture_output=True)
+        run = subprocess.run(launch, env=env, text=True, capture_output=True, timeout=20)
         self.assertNotEqual(run.returncode, 0)
         self.assertFalse(log.exists(), "nothing is launched for a file that changed")
 
