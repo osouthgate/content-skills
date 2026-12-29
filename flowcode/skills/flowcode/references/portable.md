@@ -40,7 +40,17 @@ Tiers are not model ids. Use only names or ids your host actually lists. If your
 
 ## 3. Write the plan
 
-Before any edits, record a baseline: the current commit (`git rev-parse HEAD`) and `git status --porcelain`. Anything already dirty is not part of this task. If the task has a lean check, run its read-only scanners on the whole repo now and keep the numbers (section 5a).
+Before any edits, record a baseline: the output of `git status --porcelain`, and the id that this prints:
+
+```bash
+base=$(git stash create) && echo "${base:-$(git rev-parse HEAD)}"
+```
+
+The id holds every tracked file as it is now, with the edits that are already there. The command changes no file and adds nothing to the stash list. Below, `<baseline>` is that id. If it prints nothing (for example in the middle of a merge), stop and ask the user before you edit a file that is already dirty.
+
+Edits that are already there belong to the user. Keep them, and do not count them as this task's work. If the task must edit a file that is dirty, edit around them. If it must edit an untracked file that is already there, copy that file to `<run>/baseline/` first. Never copy a secret: ask instead.
+
+If the task has a lean check, run its read-only scanners on the whole repo now and keep the numbers (section 5a).
 
 For Sequential and Parallel modes, write a short plan to `<run>/plan.md`. If the workspace does not allow new files, keep the plan in your reply and use that copy wherever these instructions say "the plan". `<run>` is scratch: suggest to the user that they ignore `.workflow/`, but do not edit `.gitignore` or any other tracked file for it. Cover:
 
@@ -82,10 +92,10 @@ Only when the host gives you a way to start agents (Codex `spawn_agent`, Cursor 
 
 ### 4a. Race (only when the user asks for several attempts at one task)
 
-A race cannot use file ownership, because every arm edits the same files. Give each arm its own worktree or its own output folder, the same brief, and a model named up front. Do not merge anything yet.
+A race cannot use file ownership, because every arm edits the same files. Give each arm its own worktree (made from `<baseline>`, so it has the user's edits) or its own output folder, the same brief, and a model named up front. Do not merge anything yet.
 
 - Apply the selection rule from the plan. **First pass**: take the first arm whose check passes. **Rank all**: score every arm on the same check and take the best. **Best-of**: let a reviewer pick, using the real diffs.
-- Copy only the winning change into the main checkout. Then review it as in section 6. Losing arms are discarded, not merged.
+- Apply only the winning diff against `<baseline>` to the main checkout. Do not copy whole files over the user's edits. Then review it as in section 6. Losing arms are discarded, not merged.
 - If an arm drops out, carry on with the others and name the gap in the report.
 
 ## 5. Sequential mode
@@ -117,9 +127,10 @@ Always review in Sequential and Parallel modes. This is the step that earns the 
 - With no agents (Sequential mode), you cannot drop your own context. Reread the plan, then reread every changed file from disk as if you had not written it, and judge only what is there. For a risky change, tell the user to open a fresh session and paste the reviewer brief from [packets.md](packets.md).
 
 **Give it the real change, and only this task's change.**
-- Work out the list of files this task changed or created, from the baseline in section 3. Do not include files that were already dirty, and do not include scratch files under `<run>`.
-- Give the reviewer the original task, that file list, and the content of the change: `git diff HEAD -- <files>` (this covers staged and unstaged edits), plus the full text of any new file on the list.
-- Also tell the reviewer to run `git status --porcelain` and flag any file that changed but is not on the list. It must not open secrets such as `.env` files, keys or credentials, even if they appear as untracked.
+- Work out the list of files this task changed or created. For tracked files it is `git diff --name-only <baseline>`. Add the untracked files that are new since the baseline status, and any that you copied to `<run>/baseline/` and changed. A file that was dirty before the task is on the list only if the task changed it too. Do not include scratch files under `<run>`.
+- Give the reviewer the original task, that file list, the baseline id and status, and the content of the change: `git diff <baseline> -- <files>` (this covers staged and unstaged edits, and leaves out what was there before), plus the full text of any new file on the list. For a file with a copy, give the diff between the copy and the file.
+- If a file on the list has no diff to show, or a file that was dirty has no baseline, the review is BLOCKED, not PASS.
+- Also tell the reviewer to run `git status --porcelain` and flag any file that is not on the list and not in the baseline status. It must not open secrets such as `.env` files, keys or credentials, even if they appear as untracked.
 - Do not give it the builders' own summaries.
 
 **What to ask for.** Problems ranked by severity, each with a file and line and a case where it breaks. Ask it to check for wrong behaviour, requirements that were missed, missing tests and unsafe operations. If it finds nothing, it should say so and list what it checked.
