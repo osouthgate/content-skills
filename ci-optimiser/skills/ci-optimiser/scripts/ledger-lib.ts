@@ -410,9 +410,14 @@ export function mayRepeatJobs(r: LedgerRun): boolean {
   return r.attempt > 1 && r.carriedJobs === undefined;
 }
 
-/** Attempts whose job times are missing, not complete or counted twice, so a median near one can be wrong. */
+/** True when the attempt's job times are missing, not complete or may be counted twice: no median may use them. */
+export function hasTimeGap(r: LedgerRun): boolean {
+  return isPartial(r) || mayRepeatJobs(r);
+}
+
+/** The attempts with such a gap, and those that have no line at all. */
 function timeGaps(runs: LedgerRun[]): LedgerRun[] {
-  return [...runs, ...lostAttempts(runs)].filter((r) => isPartial(r) || mayRepeatJobs(r));
+  return [...runs, ...lostAttempts(runs)].filter(hasTimeGap);
 }
 
 /** What the lines of a ledger leave out. Each gap makes a cost wrong, so the reader is told. */

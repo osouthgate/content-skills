@@ -31,7 +31,7 @@
  * look at a window chosen before looking: running `compare` again and again
  * until it says "faster" is not allowed (SKILL.md, rules).
  */
-import { type LedgerRun, isPartial, lostAttempts, mayBeIn, quantile, ranAt } from "./ledger-lib.ts";
+import { type LedgerRun, hasTimeGap, isPartial, lostAttempts, mayBeIn, quantile, ranAt } from "./ledger-lib.ts";
 
 export const MIN_RUNS = 5;
 /** Beyond this many pairs the exact table gets slow, so a normal approximation is used and named. */
@@ -205,8 +205,16 @@ export function selectSamples(runs: LedgerRun[], o: CompareOptions): { before: S
   const pool = comparedRuns([...runs, ...lostAttempts(runs)], o);
   // A gap matters when it is in a workflow that has the job, or when no complete run has the job.
   const withJob = new Set(pool.filter((r) => o.metric === "wall" || r.jobs.some((j) => j.name === o.job)).map((r) => r.workflow));
-  const partial = pool.filter((r) => isPartial(r) && (withJob.size === 0 || withJob.has(r.workflow))).map((r) => r.key);
-  if (partial.length) throw new CompareError(`the ledger holds only part of the jobs of ${partial.join(", ")} (run:attempt), so the windows are not comparable. Pull again, or import their jobs files. If the gap stays, choose windows without them.`);
+  const gaps = pool.filter((r) => hasTimeGap(r) && (withJob.size === 0 || withJob.has(r.workflow)));
+  if (gaps.length) {
+    const keys = (rs: LedgerRun[]): string => rs.map((r) => r.key).join(", ");
+    const [partial, repeated] = [gaps.filter(isPartial), gaps.filter((r) => !isPartial(r))];
+    const why = [
+      ...(partial.length ? [`the ledger holds only part of the jobs of ${keys(partial)} (run:attempt)`] : []),
+      ...(repeated.length ? [`${keys(repeated)} (run:attempt) came from an older version, so jobs that did not run again may be counted twice`] : []),
+    ];
+    throw new CompareError(`${why.join("; ")}. The windows are not comparable. Pull again, or import their jobs files. If the gap stays, choose windows without them.`);
+  }
 
   if (o.metric === "job") {
     const names = new Set<string>();

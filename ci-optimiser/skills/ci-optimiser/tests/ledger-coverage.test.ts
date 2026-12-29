@@ -469,6 +469,40 @@ test("import: an incomplete import never replaces a complete line", (t) => {
   assert.deepEqual(lines(), complete);
 });
 
+for (const [side, when] of [["before", 10], ["after", 3]] as const) {
+  test(`compare refuses a rerun in the ${side} window whose jobs may be counted twice, until it is read again`, (t) => {
+    const { root, ledger } = setup(t);
+    const { runs, save, list } = saved(root);
+    const [first, second] = [daysAgo(12), daysAgo(when)];
+    // Only "lint" ran again. An older version kept "test" in the rerun too, with its first time.
+    save("jobs-7-1.json", { jobs: [job("test", first, 600), job("lint", first, 60, "failure")] });
+    save("jobs-7-2.json", { jobs: [job("test", first, 600), job("lint", second, 60)] });
+    list([...runs, run("o/a", 7, 1, first), run("o/a", 7, 2, first, second)]);
+    assert.equal(ledger("import", "saved").status, 0);
+    const file = join(root, `docs/ledger/ci/${first.slice(0, 10)}.jsonl`);
+    const old = (change: object) => writeFileSync(file, parseDay(readFileSync(file, "utf-8"), "day").map((r) => {
+      if (r.key !== "7:2") return JSON.stringify(r);
+      const { carriedJobs: _, ...rest } = r;
+      return JSON.stringify({ ...rest, jobs: [...r.jobs.filter((j) => j.name === "lint"), { ...r.jobs[0], name: "test", seconds: 600 }], ...change });
+    }).join("\n") + "\n");
+
+    old({});
+    assert.equal(trend(ledger("report", "--days", "8").stdout), "gap");
+    for (const ask of [SAVED_WINDOWS, ["compare", "--metric", "wall", "--workflow", "CI", ...SAVED_WINDOWS.slice(3)]]) {
+      const blocked = ledger(...ask);
+      assert.equal(blocked.status, 2, blocked.stdout);
+      assert.match(blocked.stderr, /7:2.*counted twice.*Pull again, or import/);
+    }
+    old({ workflow: "Docs" });
+    assert.equal(ledger(...SAVED_WINDOWS.slice(0, 3), "--workflow", "CI", ...SAVED_WINDOWS.slice(3)).status, 0, "another workflow does not matter");
+
+    assert.equal(ledger("import", "saved").status, 0);
+    const compared = ledger(...SAVED_WINDOWS);
+    assert.equal(compared.status, 0, compared.stderr);
+    assert.match(compared.stdout, /verdict: median faster \(7 before, 6 after\)/);
+  });
+}
+
 test("compare refuses an attempt that an older ledger leaves out with no line", (t) => {
   const { root, ledger, lines } = setup(t);
   const { runs, save, list } = saved(root);
