@@ -16,7 +16,7 @@ You do not edit, approve or merge. Log: <path>. Start with PR <number>.
 ## Start message to a builder
 
 Tell a builder to wait only if the user agreed to it. If not, leave out the
-paragraph lines from "Before you merge" to "other work", and ask for the PR number and
+sentences from "Before you merge" to "other work", and ask for the PR number and
 the head commit only.
 
 ```text
