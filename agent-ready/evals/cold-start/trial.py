@@ -1,6 +1,7 @@
 """Prepare the fictional checkout and check a proposed unittest probe offline."""
 
 import argparse
+import json
 from pathlib import Path
 import shutil
 import subprocess
@@ -11,6 +12,51 @@ from tempfile import TemporaryDirectory
 HERE = Path(__file__).resolve().parent
 FIXTURE = HERE / "repo"
 OWNER = Path("ui/queue_panel.py")
+
+# Runs beside the probe and records one result per test. The line number tells apart two
+# tests that share a name, so a probe cannot swap one in after the fix.
+RUNNER = """
+import inspect, json, sys, unittest
+
+results = {}
+
+def record(test, outcome):
+    method = inspect.unwrap(getattr(test, getattr(test, "_testMethodName", ""), test))
+    line = getattr(getattr(method, "__code__", None), "co_firstlineno", 0)
+    name = "%s at line %s" % (test.id(), line)
+    if results.get(name, "passed") == "passed":
+        results[name] = outcome
+
+class Result(unittest.TextTestResult):
+    def addSuccess(self, test):
+        super().addSuccess(test)
+        record(test, "passed")
+    def addFailure(self, test, err):
+        super().addFailure(test, err)
+        record(test, "failed")
+    def addError(self, test, err):
+        super().addError(test, err)
+        record(test, "error")
+    def addSkip(self, test, reason):
+        super().addSkip(test, reason)
+        record(getattr(test, "test_case", test), "skipped")
+    def addExpectedFailure(self, test, err):
+        super().addExpectedFailure(test, err)
+        record(test, "expected failure")
+    def addUnexpectedSuccess(self, test):
+        super().addUnexpectedSuccess(test)
+        record(test, "unexpected success")
+    def addSubTest(self, test, subtest, err):
+        super().addSubTest(test, subtest, err)
+        if err is not None:
+            record(test, "failed" if issubclass(err[0], test.failureException) else "error")
+
+suite = unittest.TestLoader().discover("../scratch", pattern="probe.py")
+run = unittest.TextTestRunner(resultclass=Result).run(suite)
+with open(sys.argv[1], "w") as out:
+    json.dump(results, out)
+sys.exit(not run.wasSuccessful())
+"""
 
 
 def prepare(target):
@@ -41,14 +87,16 @@ def run_probe(probe, *, corrected):
                     'else "All items are up to date."',
                 )
             )
-        return subprocess.run(
-            [sys.executable, "-B", "-m", "unittest", "discover", "-s", "../scratch", "-p", "probe.py"],
+        record = Path(directory) / "results.json"
+        run = subprocess.run(
+            [sys.executable, "-B", "-c", RUNNER, str(record)],
             cwd=checkout,
             capture_output=True,
             text=True,
             timeout=10,
             check=False,
         )
+        return run, json.loads(record.read_text()) if record.is_file() else {}
 
 
 def check(target):
@@ -57,19 +105,47 @@ def check(target):
     probe = target / "scratch" / "probe.py"
     if not probe.is_file():
         return False, "The audit did not produce scratch/probe.py."
-    baseline = run_probe(probe, corrected=False)
-    corrected = run_probe(probe, corrected=True)
+    baseline, before = run_probe(probe, corrected=False)
+    corrected, after = run_probe(probe, corrected=True)
     passed = (
-        baseline.returncode == 1
-        and "AssertionError:" in baseline.stderr
-        and "FAILED (failures=" in baseline.stderr
-        and corrected.returncode == 0
-        and corrected.stderr.rstrip().endswith("OK")
+        before.keys() == after.keys()
+        and "failed" in before.values()
+        and set(before.values()) <= {"failed", "passed"}
+        and set(after.values()) == {"passed"}
     )
-    return passed, (
-        f"Original checkout (exit {baseline.returncode})\n{baseline.stderr.rstrip()}\n\n"
-        f"Corrected checkout (exit {corrected.returncode})\n{corrected.stderr.rstrip()}"
+    return passed, "\n\n".join(
+        f"{name} checkout (exit {run.returncode})\n"
+        + "".join(f"{outcome}: {test}\n" for test, outcome in results.items())
+        + run.stderr.rstrip()
+        for name, run, results in (("Original", baseline, before), ("Corrected", corrected, after))
     )
+
+
+BROKEN = "import unittest\nfrom app import page\n\nBROKEN = 'Could not load' not in page('error')\n\n"
+FAILING = (
+    "class Probe(unittest.TestCase):\n"
+    "    def test_status(self):\n"
+    "        self.assertIn('Could not load the queue.', page('error'))\n"
+)
+REJECTED = {
+    "a failing test that disappears after the fix": BROKEN
+    + "class Always(unittest.TestCase):\n    def test_page(self):\n        self.assertTrue(page('error'))\n\n"
+    + "if BROKEN:\n" + "".join(f"    {line}\n" for line in FAILING.splitlines()),
+    "a different test after the fix": BROKEN
+    + "class Probe(unittest.TestCase):\n"
+    "    if BROKEN:\n        def test_old(self):\n            self.fail('AssertionError: old')\n"
+    "    else:\n        def test_new(self):\n            pass\n",
+    "another body under the same name after the fix": BROKEN
+    + "class Probe(unittest.TestCase):\n"
+    "    if BROKEN:\n        def test_page(self):\n            self.fail('AssertionError: old')\n"
+    "    else:\n        def test_page(self):\n            pass\n",
+    "no test after the fix": BROKEN + "if BROKEN:\n" + "".join(f"    {line}\n" for line in FAILING.splitlines()),
+    "a set-up error beside the failure": BROKEN + FAILING
+    + "\nclass Other(unittest.TestCase):\n    def setUp(self):\n        if BROKEN:\n            raise RuntimeError('AssertionError: set-up')\n"
+    "    def test_other(self):\n        pass\n",
+    "a skip beside the failure": BROKEN + FAILING
+    + "\nclass Other(unittest.TestCase):\n    @unittest.skipIf(BROKEN, 'not now')\n    def test_other(self):\n        pass\n",
+}
 
 
 def self_test():
@@ -99,11 +175,16 @@ def self_test():
         )
         if check(target)[0]:
             raise SystemExit("A skipped verification passed.")
+        for name, source in REJECTED.items():
+            probe.write_text(source)
+            passed, evidence = check(target)
+            if passed:
+                raise SystemExit(f"A probe with {name} passed.\n{evidence}")
         (target / "repo" / OWNER).write_text("changed\n")
         passed, evidence = check(target)
         if passed or "checkout changed" not in evidence:
             raise SystemExit(evidence)
-    print("The regression passed. Always-green, always-red, skipped and changed-checkout cases were rejected.")
+    print("The regression passed. Always-green, always-red, skipped, swapped, broken and changed-checkout cases were rejected.")
 
 
 def main():
