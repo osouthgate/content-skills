@@ -13,8 +13,9 @@ Signals:
 
 A signal is a place to look. It is not a verdict. Read the doc before you cut.
 Protected text is counted but never offered as a cut, and never listed as a
-weak spot. Each protected block gets a hash, so `--compare` can tell you when
-one changed or went. Python 3.9 or later, standard library only.
+weak spot. Each protected block gets a hash of its exact lines, heading
+included, so `--compare` can tell you when one changed, went or moved to another
+doc. Python 3.9 or later, standard library only.
 """
 import argparse
 import collections
@@ -165,7 +166,7 @@ def parse_doc(rel, text, protect_files, marker_rx, notes_rx=None):
     def close_block():
         nonlocal block
         if block is not None:
-            body = "\n".join(l.rstrip() for l in block["lines"]).strip()
+            body = "\n".join(block["lines"]).rstrip()  # exact: two spaces at a line end are a line break
             blocks.append({"line": block["line"], "words": words_of(body),
                            "hash": hashlib.sha1(body.encode("utf-8")).hexdigest()})
             block = None
@@ -241,7 +242,7 @@ def parse_doc(rel, text, protect_files, marker_rx, notes_rx=None):
             pm = PAREN_LINE.match(raw)
             if pm and marker_rx.search(pm.group(1).strip()) and prot_level is None:
                 prot_level = last_heading["level"]
-                block = {"line": i, "lines": [], "open": True}
+                block = {"line": last_heading["line"], "lines": lines[last_heading["line"] - 1:n], "open": True}
         if not indented:
             in_list = bool(LIST_ITEM.match(raw))
         if block is not None and block["open"] and notes_rx is not None and notes_rx.search(raw):
@@ -284,7 +285,7 @@ def parse_doc(rel, text, protect_files, marker_rx, notes_rx=None):
     close_heading(None)
     close_block()
     if whole:  # one block for a whole protected doc, so a change or a delete is seen
-        blocks = [{"line": 1, "words": words_of(text), "hash": hashlib.sha1(text.strip().encode("utf-8")).hexdigest()}]
+        blocks = [{"line": 1, "words": words_of(text), "hash": hashlib.sha1(text.rstrip().encode("utf-8")).hexdigest()}]
     status = None
     for raw in lines[:start] + lines[start:start + 15]:
         sm = re.match(r"^\s*status\s*:\s*(.+?)\s*$", raw, re.I)
@@ -482,7 +483,8 @@ def make_batches(docs, limit, max_docs=6, solo=20000, overlaps=()):
     return [{"batch": i + 1, "words": sum(words[p] for p in b), "docs": b} for i, b in enumerate(batches)]
 
 
-SETTINGS_KEYS = ("paths", "protect", "exclude", "skip_orphan", "protect_marker", "min_words", "max_words",
+PROTECTED_HASH = 2  # raise it when the hashed text changes, so an old baseline is refused
+SETTINGS_KEYS = ("protected_hash", "paths", "protect", "exclude", "skip_orphan", "protect_marker", "min_words", "max_words",
                  "max_paragraph", "min_shared", "template_docs", "agent_notes")
 
 
@@ -524,7 +526,7 @@ def scan(root, paths, min_words=20, max_words=6000, max_paragraph=220, min_share
     settings = {"paths": sorted(scope), "protect": sorted(protect), "exclude": sorted(exclude), "skip_orphan": sorted(skip_orphan),
                 "protect_marker": protect_marker, "min_words": min_words, "max_words": max_words,
                 "max_paragraph": max_paragraph, "min_shared": min_shared, "template_docs": template_docs,
-                "agent_notes": agent_notes}
+                "agent_notes": agent_notes, "protected_hash": PROTECTED_HASH}
     return {
         "root": os.path.abspath(root),
         "settings": settings,
@@ -615,8 +617,33 @@ COMPARE_KEYS = [
 WORSE_KEYS = ("broken_links", "missing_paths", "orphans", "empty_sections", "docs_without_title")
 
 
-def compare(before, after):
-    """Return (text, lost_blocks, worse). Raise ValueError when the two runs used different settings."""
+def protected_changes(before, after):
+    """Match each protected block to the same text in the same doc. Report every block with no match.
+
+    Each change gets a key made from the old block and from what stands there now. The key stops
+    working when either one changes, so an approval covers one exact change."""
+    left = list(after)
+
+    def take(want):
+        hit = next((b for b in left if want(b)), None)
+        if hit:
+            left.remove(hit)
+        return hit
+    lost = [b for b in before if not take(lambda a: (a["file"], a["hash"]) == (b["file"], b["hash"]))]
+    moves = [take(lambda a: a["hash"] == b["hash"]) for b in lost]
+    out, seen = [], collections.Counter()
+    for b, move in zip(lost, moves):
+        now = [move["file"]] if move else sorted(a["hash"] for a in left if a["file"] == b["file"])
+        change = ["moved" if move else "changed", b["file"], b["hash"], now]
+        seen[str(change)] += 1  # two equal blocks that went are two changes
+        key = hashlib.sha1(json.dumps(change + [seen[str(change)]]).encode()).hexdigest()[:12]
+        out.append({**b, "change": change[0], "to": move["file"] if move else None, "to_line": move["line"] if move else None, "key": key})
+    return out
+
+
+def compare(before, after, approved=()):
+    """Return (text, changed_blocks, worse) without the approved changes. Raise ValueError when the
+    two runs used different settings, or when an approval matches no change."""
     if before.get("settings") != after.get("settings"):
         keys = [k for k in SETTINGS_KEYS if before.get("settings", {}).get(k) != after["settings"].get(k)]
         raise ValueError("the baseline used different settings (%s). Run both with the same flags." % ", ".join(keys or ["unknown"]))
@@ -629,16 +656,20 @@ def compare(before, after):
         out.append("| %s | %d | %d | %+d |" % (label, b, a, a - b))
         if key in WORSE_KEYS and a > b:
             worse.append(label)
-    now = collections.Counter(b["hash"] for b in after["protected_blocks"])
-    lost = []
-    for b in before["protected_blocks"]:
-        if now[b["hash"]] > 0:
-            now[b["hash"]] -= 1  # each copy needs its own match
-        else:
-            lost.append(b)
+    changes = protected_changes(before["protected_blocks"], after["protected_blocks"])
+    stale = set(approved) - {b["key"] for b in changes}
+    if stale:
+        raise ValueError("--approve %s matches no change. The text is not what the owner approved: show them the change again." % ", ".join(sorted(stale)))
+    lost = [b for b in changes if b["key"] not in approved]
+
+    def line(b):
+        where = "`%s:%d`" % (b["file"], b["line"])
+        what = "%s moved to `%s:%d`" % (where, b["to"], b["to_line"]) if b["to"] else "%s changed or gone" % where
+        return "- %s (%d words). After the owner's yes: `--approve %s`" % (what, b["words"], b["key"])
     if lost:
-        out += ["", "PROTECTED TEXT CHANGED OR GONE. Put it back, or get the owner's yes:", ""]
-        out += ["- `%s:%d` (%d words)" % (b["file"], b["line"], b["words"]) for b in lost]
+        out += ["", "PROTECTED TEXT CHANGED, GONE OR MOVED. Put it back, or get the owner's yes:", ""] + [line(b) for b in lost]
+    if approved:
+        out += ["", "Protected changes the owner approved: %d." % (len(changes) - len(lost))]
     if worse:
         out += ["", "Got worse: %s." % ", ".join(worse)]
     return "\n".join(out) + "\n", lost, worse
@@ -663,7 +694,9 @@ def main(argv=None):
     ap.add_argument("--top", type=int, default=10, help="rows per section (default 10)")
     ap.add_argument("--json", action="store_true", help="print JSON, not Markdown")
     ap.add_argument("--batches", type=int, metavar="WORDS", help="print reader batches of about this many words (6 docs at most; a doc over 20000 words goes alone)")
-    ap.add_argument("--compare", metavar="BEFORE.json", help="print a before and after table against an earlier --json run made with the same flags. Exit 3 when protected text changed or went")
+    ap.add_argument("--compare", metavar="BEFORE.json", help="print a before and after table against an earlier --json run made with the same flags. Exit 3 when protected text changed, went or moved to another doc")
+    ap.add_argument("--approve", action="append", default=[], metavar="KEY",
+                    help="with --compare: the key of one protected change that the owner said yes to (repeatable). It stops working when the text changes again")
     ap.add_argument("--fail-on-worse", action="store_true", help="with --compare: exit 4 when broken links, missing paths, orphans, empty sections or untitled docs went up")
     args = ap.parse_args(argv)
     if not os.path.isdir(args.root):
@@ -690,7 +723,7 @@ def main(argv=None):
                 before = json.load(fh)
             if "totals" not in before or "settings" not in before:
                 raise ValueError("it is not a doc_scan --json file")
-            text, lost, worse = compare(before, res)
+            text, lost, worse = compare(before, res, args.approve)
         except (OSError, ValueError) as err:
             sys.stderr.write("doc_scan: cannot compare with %s: %s\n" % (args.compare, err))
             return 2

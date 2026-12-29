@@ -136,7 +136,11 @@ folder. Below, `SKILL` means that folder.
     python3 SKILL/scripts/doc_scan.py --root . [paths] [flags] --compare <scratch>/doc-before.json --fail-on-worse
     ```
 
-    Exit code 3 means a protected block changed or went: stop and put it back.
+    Exit code 3 means a protected block changed, went or moved to another doc:
+    stop and put it back. If the owner said yes to that exact change, pass the
+    key the scan prints with `--approve`, and name the approval in the PR. A
+    key stops working when the text changes again. The scan does not see a
+    block that moves inside its own doc: check that in the diff.
     Exit code 4 means a measure got worse: fix it or explain it in the PR.
     Exit code 2 means the settings differ from the baseline, or the scan could
     not run. Put the table in
