@@ -48,6 +48,39 @@ split a function in two, reorder two internal steps, change a private data
 shape. Run the test. If it fails, it is pinned to the implementation. Rewrite
 it to assert what a user sees, or delete it.
 
+## Does a caller's test already cover it?
+
+Ask this for a test of inner code: code that only other production code calls.
+`formatPrice` is inner code if only `renderInvoice` calls it.
+
+1. List each behaviour that the inner test asserts: rounding, the currency sign,
+   the minus sign.
+2. For each one, make a break in the inner code (edit 1). Run the inner test,
+   and check that it fails. Then run the callers' tests.
+3. Write down which caller's test failed, and its message. The message must be
+   about the broken behaviour. A crash at import or in the set-up makes every
+   test fail and proves nothing.
+4. Run that caller's test again, alone: two times with the break, and two times
+   without it. It must fail two times and pass two times. A slow test that runs
+   out of time on a busy computer looks the same as a test that found the break.
+5. Revert the break.
+
+One break is not enough when the inner test asserts three behaviours. A caller's
+test that replaces the inner code with a mock cannot fail for the break, so it
+covers nothing.
+
+Inner code can have several layers. If a middle layer's test covers the inner
+layer, and you then want to delete the middle test too, run the inner breaks
+again against the tests that are left. A deleted test covers nothing.
+
+Hard to reach means that the caller's test would need a state that you cannot
+set up with a normal input (a disk that fails half way through a write), or
+that there are so many input cases that each one would repeat the caller's
+set-up (a parser). Keep the inner test for those cases, and only for those.
+Delete the ordinary cases that the caller's test covers. If the cases are rows
+of one table, leave a covered row when its removal would need more code than the
+row itself.
+
 ## Absence tests
 
 A test that says an item does not appear, or a message is not sent, needs a
@@ -58,7 +91,7 @@ feature is broken for another reason.
 
 | Edit 1 (breaks it) | Edit 2 (survives it) | Action |
 |---|---|---|
-| fails | passes | Keep. |
+| fails | passes | Keep, unless it tests inner code and a caller's test fails for the same breaks. Then delete it. |
 | fails | fails | Rewrite to the public interface. |
 | passes | passes | Rewrite it. Delete it only if another test covers the behaviour (SKILL.md, step 7). |
 | passes | fails | Rewrite it, or delete it on the same condition. It proves nothing and it costs upkeep. |

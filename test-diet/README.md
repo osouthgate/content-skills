@@ -7,6 +7,12 @@ The skill audits a suite, judges each weak test with two edits (break the
 behaviour, change the internals), then deletes, merges or rewrites. It asks you
 to account for every deleted test.
 
+It also removes double cover. If one function only serves another, the test
+belongs on the outer one, which the user reaches. The skill deletes the inner
+test when a caller's test fails for the same break. It keeps an inner test when
+the inner code has many cases that are hard to reach through the caller, such as
+a parser.
+
 ```text
 /test-diet src/server
 ```
@@ -49,7 +55,9 @@ and Go (`func Test`). It reports:
 - helpers defined in several test-support files;
 - tests over 60 lines (`--long-lines`).
 
-Each row is a place to look. Prove a test is weak before you delete it.
+Each row is a place to look. Prove a test is weak before you delete it. The audit
+does not find tests of inner code that a caller's test already covers. The skill
+looks for those by hand.
 
 Tests for the audit: `python3 -m unittest discover -s test-diet/skills/test-diet/tests`.
 
