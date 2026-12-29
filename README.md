@@ -34,6 +34,7 @@ claude plugin install code-optimiser@content-skills
 claude plugin install ratchet-loop@content-skills
 claude plugin install fishing@content-skills
 claude plugin install capability-map@content-skills
+claude plugin install thread-boi@content-skills
 ```
 
 **Promise** has moved to its own repository, [osouthgate/promise](https://github.com/osouthgate/promise). It is no longer in this marketplace. Install it from there:
@@ -69,6 +70,7 @@ Codex and Cursor: see [its README](https://github.com/osouthgate/promise#codex-c
 - `ratchet-loop` - Improve one target against one number, with no person in the loop. Each round makes one hypothesis and one commit, runs a fixed eval, and keeps the commit only if the metric gets strictly better; if not, git resets it. A locked grader (SHA-256 hash), held-out cases, a tab-separated results log and stop rules (round cap, 8 discards in a row, hash mismatch). Reports overfitting plainly. With no metric yet, use `exact-term` and `can-it-fail` first; for finding what to change by hand, use `code-optimiser`. Idea from [karpathy/autoresearch](https://github.com/karpathy/autoresearch) (MIT; see `ratchet-loop/NOTICE.md`). See [`ratchet-loop/README.md`](ratchet-loop/README.md).
 - `fishing` - Plan and write outreach as fishing: pick the water (who and the real trigger), bait the hook (a short, true, relevant opener), set the hook (discovery questions), reel in (fit and objections) and land the catch (a clear ask, follow-ups, a polite close). For sales, cold email, LinkedIn openers and recruiter outreach. See [`fishing/README.md`](fishing/README.md).
 - `capability-map` - A very light map of what a product promises: `.feature` files with one rule for each capability, proof for each rule (SLAs too), and one check for missing or stale proof and changed words. See [`capability-map/README.md`](capability-map/README.md).
+- `thread-boi` - Run a separate checker thread for the pull requests of other threads. It confirms that `doc-diet`, `test-diet` and `check-my-work` ran, tests their claims in its own copy, sends faults to the builder and answers yes or no before the merge. It offers to install a missing skill, or reads the design from this repository. See [`thread-boi/README.md`](thread-boi/README.md).
 
 For why the same disk growth returns, start at [`STORAGE_OPTIMIZATION.md`](STORAGE_OPTIMIZATION.md). Each installed skill carries its own prevention note.
 

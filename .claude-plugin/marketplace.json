@@ -5,8 +5,8 @@
     "url": "https://github.com/osouthgate"
   },
   "metadata": {
-    "description": "Content and workflow plugins for Claude Code: transcripts, autonomous planning, session handoff, Grok Bot task delegation, worktree clean-up, disk/Docker clean-up, CI optimisation, Five Whys, code subtraction, test trimming, doc clean-up, agent-ready repository hardening, code optimisation (speed, caching, OWASP), vacuous-pass checks, exact quality terms, a self-check, a metric ratchet loop and a light capability map.",
-    "version": "0.15.0"
+    "description": "Content and workflow plugins for Claude Code: transcripts, autonomous planning, session handoff, Grok Bot task delegation, worktree clean-up, disk/Docker clean-up, CI optimisation, Five Whys, code subtraction, test trimming, doc clean-up, agent-ready repository hardening, code optimisation (speed, caching, OWASP), vacuous-pass checks, exact quality terms, a self-check, a metric ratchet loop, a light capability map and a checker thread for other threads.",
+    "version": "0.16.0"
   },
   "plugins": [
     {
@@ -108,6 +108,11 @@
       "name": "capability-map",
       "source": "./capability-map",
       "description": "A very light map of what a product promises: .feature rules, proof for each one (SLAs too), and a check for missing or stale proof and changed words."
+    },
+    {
+      "name": "thread-boi",
+      "source": "./thread-boi",
+      "description": "A separate checker thread for the pull requests of other threads: confirms that the quality skills ran, tests their claims and answers yes or no before the merge. Never edits the code."
     }
   ]
 }

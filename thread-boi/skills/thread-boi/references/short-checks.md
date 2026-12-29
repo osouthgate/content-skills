@@ -1,0 +1,39 @@
+# Short checks
+
+Use these only when a skill is not installed and you cannot pull it in. They
+are the core of each skill, without its scripts. Say `short check` in the
+answer, because they find less.
+
+**doc-diet**
+- For each changed doc: is each command, path, name and number true at this
+  commit? Run the commands.
+- Did this PR change something that another doc still describes? Search the
+  docs for the old name.
+- Does a new paragraph repeat one that exists? One fact has one home.
+
+**test-diet**
+- For each new or changed test: does it have an assertion, on a list or count
+  that is not empty? Does it sleep, or is it skipped?
+- Break the behaviour. If the test still passes, it proves nothing.
+- Change an internal name. If the test fails, it tests the internals.
+- For each deleted test: which kept test covers the same behaviour?
+
+**check-my-work**
+- Goal: does the PR do all of the request, in the user's words?
+- Result: did the builder look at the real result, not only at the tests?
+- Proof: how many tests ran, and was each new one seen to fail?
+- Scope: is each extra listed?
+- Open points: does the PR say what was not checked?
+
+**can-it-fail**
+- Count what ran. Zero is a failure.
+- See the check fail once. A skip or a retry until green is not a pass.
+
+**agent-ready**
+- In a fresh clone, follow the guide: install, start, test. Note what fails.
+- Which rules exist only as text? Which of them can become a check?
+
+**ci-optimiser**
+- Take times from real runs. With no runs, there is nothing to measure.
+- Did a change make CI faster by a skip, a retry or a removed test? That is a
+  fault.
