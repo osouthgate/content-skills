@@ -76,8 +76,13 @@ yet a positive-price invoice need not test how a refund is formatted.
    is vacuous, show the kept test asserts the intended obligation and kills its
    discriminating mutation anyway; do not infer protection from the vacuous
    test's green result.
-5. Decide. When all obligations map to kept tests of equal protection, delete
-   the inner test. Speed or easier debugging does not justify a second copy.
+5. Compare the gates: when does each test run, and does a failure stop the
+   merge? Read the CI files and the required checks. A caller test that kills
+   the mutation but runs only at night, or is skipped when a service is missing,
+   lets the break reach the main branch. If you cannot find the gate, treat it
+   as weaker.
+6. Decide. When all obligations map to kept tests of equal protection in an
+   equal or stronger gate, delete the inner test. Speed or easier debugging does not justify a second copy.
    When a case has no cover and a user can reach it with a normal input, add it
    to the caller test and prove it; until then keep the inner test. Keep the
    inner test for cases that are hard to reach through the caller: fault
@@ -95,15 +100,15 @@ zero breaks both tests, but a mutation that removes only the cap breaks the
 test asserting the receipt fee is exactly 100 for an amount of 110 does cover
 that case if the cap-only mutation kills it and the clean run passes.
 
-A cheap, runnable demonstration including a transitive deletion is in
+A cheap, runnable demonstration, with a transitive deletion and a weaker gate, is in
 `test-diet/evals/redundancy/trial.py` from the repository root. It is a decision
 fixture, not a mechanical proof that an agent followed these instructions.
 
 ### Record each cut and replay after the batch
 
-| Removed test/case | Relevant input/state | Observable expected result | Discriminating mutation | Final kept test | Mutated assertion (expected/actual) | Clean/reverted result |
-|---|---|---|---|---|---|---|
-| unit cap / above-limit | amount 110 | fee 100 | remove only cap | receipt cap | fee 100 / 110 | pass |
+| Removed test/case | Relevant input/state | Observable expected result | Discriminating mutation | Final kept test | Gate (removed / kept) | Mutated assertion (expected/actual) | Clean/reverted result |
+|---|---|---|---|---|---|---|---|
+| unit cap / above-limit | amount 110 | fee 100 | remove only cap | receipt cap | every pull request / every pull request | fee 100 / 110 | pass |
 
 Name the actual test IDs, fixture and command; for multiple table rows or
 invariants record each independent obligation. Keep the original test if
@@ -128,7 +133,7 @@ feature is broken for another reason.
 
 | Edit 1 (breaks it) | Edit 2 (survives it) | Action |
 |---|---|---|
-| fails | passes | Keep, unless it tests inner code and the final kept set is proved to cover every case. Then delete it. |
+| fails | passes | Keep, unless it tests inner code and the final kept set is proved to cover every case in an equal or stronger gate. Then delete it. |
 | fails | fails | Investigate implementation coupling; prefer rewrite without losing the obligation. |
 | passes | passes | Investigate whether the mutation reaches the case. Rewrite a weak assertion; delete only with equivalent proof or authorized retirement. |
 | passes | fails | Investigate or rewrite. Failure on an internal refactor does not by itself prove the behaviour is dispensable. |

@@ -65,8 +65,15 @@ folder. Below, `SKILL` means that folder.
    when the evidence proves each obligation is covered by tests that survive
    the entire cut, or a requirement is demonstrably retired with authorization.
    Then decide for each inner test:
-   - **Every case is covered:** delete it. "It is faster", "it is more precise"
-     or "it is easier to debug" is not a reason to keep a second copy.
+   - **Every case is covered, in the same gate:** delete it. "It is faster", "it
+     is more precise" or "it is easier to debug" is not a reason to keep a second
+     copy. A gate is the point where the test must pass, such as every pull
+     request. Read the CI files and the required checks to find it.
+   - **The caller's test runs in a weaker gate:** keep the inner test. A weaker
+     gate runs less often, is optional, is skipped when a service is missing, or
+     comes after the merge. To move the caller's test into the stronger gate is
+     a change for the owner to approve. Delete only after that change is in
+     place and you saw the test run there.
    - **A case is not covered, and a user can reach it with a normal input:** add
      it to a caller's test, prove it, then delete the inner test. Until that is
      done, keep the inner test.
@@ -105,8 +112,8 @@ folder. Below, `SKILL` means that folder.
    a different kept test covers the case.
 7. **Account for every deletion.** For each deleted or merged test record the
    case-specific input/state, expected result or invariant, discriminating
-   mutation, original and final kept test identities, isolated failure and
-   clean pass evidence, or authorized retirement of that requirement. Include
+   mutation, original and final kept test identities, the gate of each, isolated
+   failure and clean pass evidence, or authorized retirement of that requirement. Include
    each row of a parameter table and transfer requirement citations. A deleted
    test cannot cover another deleted test: resolve all intermediate links to
    final kept tests and retain unresolved cases. See the reference for a worked
