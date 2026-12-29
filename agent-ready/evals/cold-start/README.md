@@ -34,8 +34,8 @@ The verifier checks the audit left the fixture files unchanged. It runs the
 probe against two disposable copies. The original must fail with an assertion
 and the copy with the minimal renderer correction must pass. Both runs must hold
 the same tests, by name, line and number of runs, with no error or skip in
-either, also in a subtest. The first must exit with 1 and the second with 0. It prints
-both results. `self-test` checks a meaningful regression. It rejects always-red,
+either, also in a subtest. The first must exit with 1 and the second with 0. It
+prints both results. `self-test` checks a meaningful regression. It rejects always-red,
 always-green and skipped checks, a test that goes or changes after the fix, a
 set-up error, an abnormal exit, and a changed checkout.
 

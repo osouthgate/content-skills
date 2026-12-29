@@ -14,8 +14,8 @@ HERE = Path(__file__).resolve().parent
 FIXTURE = HERE / "repo"
 OWNER = Path("ui/queue_panel.py")
 
-# Runs beside the probe and records every result of each test, subtests included. The line number tells apart two
-# tests that share a name, so a probe cannot swap one in after the fix.
+# Runs beside the probe and records every result of each test, subtests included. The line
+# number tells apart two tests that share a name, so a probe cannot swap one in after the fix.
 RUNNER = """
 import inspect, json, sys, unittest
 

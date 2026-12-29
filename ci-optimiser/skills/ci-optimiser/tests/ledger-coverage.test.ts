@@ -160,7 +160,7 @@ test("a lost middle attempt blocks each window that it can have run in, and an o
   });
   assert.equal(ledger("pull", "--since", "20d", "--repo", "o/a").status, 3);
   assert.deepEqual(lines().map((r) => [r.key, r.unread ?? false]), [["7:1", false], ["7:2", true], ["7:3", false]]);
-  assert.match(ledger("compare", "--job", "test", ...around(7, 5, 3)).stderr, /7:2|no job/);
+  assert.match(ledger("compare", "--job", "test", ...around(7, 5, 3)).stderr, /7:2/);
   assert.match(ledger("report", "--days", "4").stdout, /1 attempt.*could not be read/);
   assert.equal(ledger("compare", "--job", "test", ...around(20, 15, 11)).stderr.includes("7:2"), false);
 });
