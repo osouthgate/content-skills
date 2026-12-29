@@ -8,10 +8,12 @@ argument-hint: "[folder, file or test suite]"
 # Test diet
 
 One job: keep the protection and remove the extra weight. A useful test fails
-when behaviour breaks and keeps passing when only the internals change. Prefer
-the interface a user reaches, but keep fast, precise inner tests when they cover
-more cases, better invariants or faults that the caller's tests cannot prove.
-Shared coverage alone is not a reason to delete a test.
+when behaviour breaks and keeps passing when only the internals change.
+
+Test the code that the user reaches. When a kept caller's test is proved to
+cover every case of an inner test, delete the inner test: two tests of one case
+are one too many. Keep an inner test for the cases that are hard to reach
+through the caller. One shared failure is not proof (step 3).
 
 The user is whoever calls from outside: a person at the screen, a command line,
 an HTTP client, or a program that imports the library. An inner unit is not
@@ -62,12 +64,24 @@ folder. Below, `SKILL` means that folder.
    Prefer keeping or rewriting a test when coverage is uncertain. Delete only
    when the evidence proves each obligation is covered by tests that survive
    the entire cut, or a requirement is demonstrably retired with authorization.
-   A good inner test may be the most efficient proof of exhaustive tables,
-   pure-function invariants, boundary values, fault injection or combinations
-   that a caller handles less precisely. Keep these when migrating them to the
-   caller would lose precision, coverage or disproportionate time/cost.
-   If caller coverage is missing, add and prove the missing cases only if that
-   is a better test design. Otherwise keep the existing inner test.
+   Then decide for each inner test:
+   - **Every case is covered, in the same gate:** delete it. "It is faster", "it
+     is more precise" or "it is easier to debug" is not a reason to keep a second
+     copy. A gate is the point where the test must pass, such as every pull
+     request. Read the CI files and the required checks to find it.
+   - **The caller's test runs in a weaker gate:** keep the inner test. A weaker
+     gate runs less often, is optional, is skipped when a service is missing, or
+     comes after the merge. To move the caller's test into the stronger gate is
+     a change for the owner to approve. Delete only after that change is in
+     place and you saw the test run there.
+   - **A case is not covered, and a user can reach it with a normal input:** add
+     it to a caller's test, prove it, then delete the inner test. Until that is
+     done, keep the inner test.
+   - **The cases are hard to reach through the caller:** keep the inner test and
+     write down the cases. Examples are a write that fails half way, a parser,
+     or a table of so many inputs that the caller's tests would check fewer of
+     them or cost much more.
+
    No static caller found is not proof of dead code; check public use and runtime
    registration before proposing `subtract` separately.
 4. **Merge copies.**
@@ -98,8 +112,8 @@ folder. Below, `SKILL` means that folder.
    a different kept test covers the case.
 7. **Account for every deletion.** For each deleted or merged test record the
    case-specific input/state, expected result or invariant, discriminating
-   mutation, original and final kept test identities, isolated failure and
-   clean pass evidence, or authorized retirement of that requirement. Include
+   mutation, original and final kept test identities, the gate of each, isolated
+   failure and clean pass evidence, or authorized retirement of that requirement. Include
    each row of a parameter table and transfer requirement citations. A deleted
    test cannot cover another deleted test: resolve all intermediate links to
    final kept tests and retain unresolved cases. See the reference for a worked
@@ -116,9 +130,8 @@ folder. Below, `SKILL` means that folder.
 
 ## Rules for the tests you keep
 
-- Prefer the interface the user reaches, with a concrete input. Keep a precise
-  inner test when it protects a case or invariant more fully, more reliably or
-  with substantially less repeated setup than the caller's tests.
+- Test through the interface the user reaches, with a concrete input. A test of
+  inner code needs a case that is hard to reach through its caller.
 - Take the expected value from the requirement. Never compute it with the code
   under test, and never assert on data the test built itself.
 - Assert the error type that callers branch on, not its message.
@@ -145,8 +158,8 @@ project runs the guard in CI, keep it on.
 - **Before and after:** tests, test lines, test-to-source ratio, suite time.
 - **Deleted or merged:** one line each, with the test that still covers it.
 - **Rewritten:** tests that were pinned to internals or had weak assertions.
-- **Kept on purpose:** why a flagged test remains, including precision, case
-  coverage, reliability and setup cost.
+- **Kept on purpose:** why a flagged test remains. For a test of inner code, the
+  cases that have no cover or are hard to reach through the caller.
 - **Proof:** the post-cut mutation evidence for every covered deletion, including
   final kept test identities, case and assertion; record authorized retirement
   separately.
