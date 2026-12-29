@@ -103,6 +103,9 @@ python3 "$WRITE_PY" \
   --payload "<PAYLOAD_FILE>"
 ```
 
+The payload must be a normal file, not a link or a pipe. The payload and the handoff can each
+have 10 MB at most.
+
 The script removes the payload file only after the handoff is saved. If it fails, it
 says so and the payload stays: fix the problem and run the command again. If you stop
 without a handoff, delete that payload file. If the script says "Do not use" a file, show
