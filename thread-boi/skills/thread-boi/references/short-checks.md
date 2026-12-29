@@ -18,7 +18,7 @@ answer, because they find less.
 - Change an internal name. If the test fails, it tests the internals.
 - For each deleted test: which kept test covers the same behaviour?
 
-**check-my-work**
+**check-my-work** (the builder answers these; you check the evidence)
 - Goal: does the PR do all of the request, in the user's words?
 - Result: did the builder look at the real result, not only at the tests?
 - Proof: how many tests ran, and was each new one seen to fail?
