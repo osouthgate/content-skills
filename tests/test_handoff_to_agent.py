@@ -180,6 +180,25 @@ class HandoffTest(unittest.TestCase):
         self.assertEqual(self.write(mine).returncode, 0)
         self.assertTrue(mine.exists(), "a payload file that the script did not make is not its to delete")
 
+    def test_a_draft_that_changes_in_place_is_never_lost(self):
+        # Another program writes into the same file, with the same size and time: during the read, or after it.
+        change = "import io, os, runpy, sys\np = sys.argv[sys.argv.index('--payload') + 1]\ndef change():\n    old = os.stat(p)\n" \
+                 "    open(p, 'w').write('{\"summary\": \"new!\"}')\n    os.utime(p, ns=(old.st_atime_ns, old.st_mtime_ns))\n"
+        during = "class Changed(io.BufferedReader):\n    def read(self, *a):\n        data = super().read(*a)\n        change()\n        return data\n" \
+                 "real = os.fdopen\nos.fdopen = lambda fd, mode: Changed(io.FileIO(fd)) if mode == 'rb' else real(fd, mode)\n"
+        after = "real = os.fsync\ndef sync(fd):\n    real(fd)\n    change()\nos.fsync = sync\n"
+        run_it = "sys.argv = sys.argv[1:]\nrunpy.run_path(sys.argv[0], run_name='__main__')"
+        for moment, hook, saved in (("during the read", during, False), ("after the read", after, True)):
+            with self.subTest(moment):
+                payload = self.new_payload()
+                payload.write_text('{"summary": "old!"}')
+                run = self.write(payload, code=change + hook + run_it)
+                self.assertEqual(run.returncode == 0, saved, run.stderr)
+                self.assertEqual("HANDOFF_FILE=" in run.stdout, saved)
+                self.assertNotIn("Traceback", run.stderr)
+                self.assertIn("changed", run.stderr)
+                self.assertEqual(payload.read_text(), '{"summary": "new!"}')
+
     def snapshot(self, *folders):
         """Every path in these folders, with its mode, owner and group."""
         return {path: (info.st_mode, info.st_uid, info.st_gid)

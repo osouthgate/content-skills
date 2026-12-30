@@ -20,7 +20,7 @@ import subprocess
 import sys
 from datetime import datetime, timezone
 from pathlib import Path
-from typing import BinaryIO
+from typing import BinaryIO, NamedTuple
 
 try:
     import grp
@@ -249,13 +249,17 @@ def open_regular(path: Path) -> BinaryIO:
 
 
 def read_regular(path: Path) -> tuple[bytes, os.stat_result]:
-    """Read a whole file with a limit, because a very large one could use all the memory. Return its data and its state."""
+    """Read a whole file with a limit, because a very large one could use all the memory. Return its data and its state.
+    A file that changes during the read is refused: the data could be old, or a mix of two versions."""
     with open_regular(path) as file:
+        before = os.fstat(file.fileno())
         # The size stops a very large file before it is read. The limit on the read stops a file that grows.
-        data = b"" if os.fstat(file.fileno()).st_size > MAX_BYTES else file.read(MAX_BYTES + 1)
+        data = b"" if before.st_size > MAX_BYTES else file.read(MAX_BYTES + 1)
         info = os.fstat(file.fileno())
     if max(info.st_size, len(data)) > MAX_BYTES:
         raise OSError(f"{path} is larger than {MAX_BYTES} bytes")
+    if any(getattr(before, name) != getattr(info, name) for name in ("st_size", "st_mtime_ns", "st_ctime_ns")):
+        raise OSError(f"{path} changed during the read. Try again")
     return data, info
 
 
@@ -320,15 +324,19 @@ def new_payload() -> Path:
     return path
 
 
-def file_identity(info: os.stat_result) -> tuple[int, ...]:
-    return info.st_dev, info.st_ino, info.st_size, info.st_mtime_ns
+class Draft(NamedTuple):
+    """A payload file from --new-payload, as it was read."""
+
+    path: Path
+    info: os.stat_result
+    data: bytes
 
 
-def load_payload(source: str | None) -> tuple[dict, Path | None, tuple[int, ...] | None]:
+def load_payload(source: str | None) -> tuple[dict, Draft | None]:
     """Return the payload, and the draft to remove later (None if --new-payload did not make it)."""
     if not source:
         raise SystemExit("Provide --payload PATH (get a private file with --new-payload), or --payload - for stdin")
-    draft = identity = None
+    draft = None
     if source == "-":
         data = sys.stdin.buffer.read()
     else:
@@ -338,18 +346,28 @@ def load_payload(source: str | None) -> tuple[dict, Path | None, tuple[int, ...]
         except OSError as error:
             raise SystemExit(f"The payload cannot be read: {error}")
         if path.parent.resolve() == handoffs_folder()[0] / ".payloads":
-            draft, identity = path, file_identity(info)
+            draft = Draft(path, info, data)
     try:
         payload = json.loads(data.decode("utf-8"))
     except ValueError as error:  # not UTF-8, or not JSON
         raise SystemExit(f"The payload is not correct JSON: {error}")
     if not isinstance(payload, dict):
         raise SystemExit("The payload must be a JSON object")
-    return payload, draft, identity
+    return payload, draft
 
 
-def remove_draft(draft: Path, identity: tuple[int, ...]) -> None:
+def is_draft(path: Path, draft: Draft) -> bool:
+    """The text too: a file can change and still have the same size and time."""
+    try:
+        data, info = read_regular(path)
+    except OSError:
+        return False
+    return os.path.samestat(info, draft.info) and data == draft.data
+
+
+def remove_draft(read: Draft) -> None:
     """Remove the draft that was read. A file that changed or took its place since then stays."""
+    draft = read.path
     # Move it to a name that no other program knows before the check, so that the file that we check is the
     # file that we delete.
     taken = draft.with_name(f".{draft.stem}-{secrets.token_hex(8)}.old")
@@ -359,7 +377,7 @@ def remove_draft(draft: Path, identity: tuple[int, ...]) -> None:
         print(f"The payload draft {draft} was not removed: {error}.", file=sys.stderr)
         return
     try:
-        if file_identity(taken.lstat()) != identity:
+        if not is_draft(taken, read):
             os.link(taken, draft, follow_symlinks=False)  # put it back, but never over a newer file
             print(f"The payload draft {draft} was not removed: it changed after it was read.", file=sys.stderr)
         taken.unlink()
@@ -504,7 +522,7 @@ def main(argv: list[str] | None = None) -> int:
         raise SystemExit("--target is required unless --git-snapshot / --new-payload")
 
     try:
-        payload, draft, identity = load_payload(args.payload)
+        payload, draft = load_payload(args.payload)
         template_path = Path(args.template).expanduser() if args.template else default_template()
         if not template_path.is_file():
             raise SystemExit(f"Template not found: {template_path}")
@@ -524,7 +542,7 @@ def main(argv: list[str] | None = None) -> int:
                 print(f"No handoff was saved, and there is no payload file at {args.payload}. This script did not remove it.", file=sys.stderr)
         raise
     if draft:
-        remove_draft(draft, identity)
+        remove_draft(draft)
     print(f"HANDOFF_FILE={path}")
     print(f"HANDOFF_SHA256={digest}")
     print("PASTE_PROMPT_BEGIN")
