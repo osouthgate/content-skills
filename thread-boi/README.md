@@ -34,6 +34,12 @@ It runs code only from builders that you name, in a container or a cloud session
 that it can throw away. It only reads all other pull requests. It has no lock on
 the merge: builders wait for its answer only if you agree to that.
 
+## When it stops
+
+Before the first check it asks you for a stop line: a list of exact faults that do
+not block a merge. After 3 rounds with a blocking fault on one pull request, it stops
+and asks you.
+
 ## Cost
 
 Each merge waits for an independent test run, so merges are slower. Use it when

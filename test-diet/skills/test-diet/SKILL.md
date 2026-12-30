@@ -140,6 +140,11 @@ folder. Below, `SKILL` means that folder.
   list is not empty. An empty list gives a green test that checked nothing.
 - Use no real network and no sleeps. A unit test that takes more than a second
   needs a written reason.
+- A test of speed compares two times from the same run, such as two sizes of
+  input, or one command and a similar one. If it needs a fixed limit, measure the
+  correct code and the slow code, and put the limit well between them. Leave room
+  for a slower computer. Then see it fail with the slow code. Give a test with
+  much work its own time-out.
 - Do not weaken an assertion to make a test pass. Change it only when the
   expected behaviour changed, and say why.
 
