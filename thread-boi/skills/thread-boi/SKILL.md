@@ -26,10 +26,12 @@ A claim in a PR is not evidence. Evidence is something that you saw yourself.
    user did not say so, ask one time. Until the user agrees, check and report,
    but do not tell a builder to wait. Then send each builder the start message.
    In the same question, agree whose code you can run and where ("Run code
-   safely" below), and the stop line: which rare faults do not block. An example
-   is a loss that needs another program to write in the same microsecond. With no
-   stop line, each check finds a rarer case and the PR never merges. Lost data in
-   usual work is always above the line.
+   safely" below). Agree a stop line too, because without one each check can find
+   a rarer case and the PR never merges. The stop line is a list of exact
+   exceptions that the user approved, not "rare faults": the fault, the part of
+   the product, and the reason. Example: "in a save, a write by another program in
+   the same microsecond". Write it in the log. A security hole or lost data that
+   is not on the list blocks, also when it is rare.
 4. **Wait for events.** Use PR notifications or a message from the builder. If
    the host has neither, check on a timer and make the gaps longer. Do not poll
    in a loop.
@@ -115,9 +117,8 @@ the computer that it runs on. A scratch folder or a clone does not stop that.
 ## Check one PR
 
 1. **Pin the commits.** Write down the head commit and the commit of main. Your
-   answer is only for that pair, unless it says more (step 6). If main changes
-   before the merge, you or the builder run the full check again on the merged
-   result. Make a clean copy in a scratch folder, with
+   answer is only for that pair. If one of them changes before the merge, use
+   [references/after-the-answer.md](references/after-the-answer.md). Make a clean copy in a scratch folder, with
    its own install. Take the rules and the check command from main. If the PR
    changes them, say so in the answer.
 2. **List the claims.** Read the PR text, its comments and the diff. Write each
@@ -163,13 +164,12 @@ the computer that it runs on. A scratch folder or a clone does not stop that.
 6. **Answer.** Send one message to the builder, in the form in
    [references/messages.md](references/messages.md):
    - **Yes:** every check ran, by the builder or by you, and the claims that
-     matter are true. If other PRs can merge first, say what the builder must do
-     after a join with main: run the full check on the merged result, and ask you
-     again only if there was a text conflict or a check failed.
-   - **No:** there is at least one blocking fault. If one small correction is
-     enough, name it and say "yes when only this changes". The builder can then
-     merge with no new round, after the full check. Do not do this for a change of
-     behaviour.
+     matter are true.
+   - **Yes when only this changes:** one mechanical correction is open, such as a
+     time limit in a test or a wrong word. Give the file and the exact new lines.
+     You still look at the final diff before the merge, but you do not start the
+     full check again. For a change of behaviour, say no.
+   - **No:** there is at least one blocking fault.
    - **Cannot check:** say what stopped you. This is not a yes.
 7. **Check the fix.** After a new push, check the faults and what changed since
    your last commit. After 3 rounds on one PR with a blocking fault, stop. Give
@@ -225,8 +225,10 @@ with the break.
 - Keep one log outside the repo, one line for each PR: number, commits, answer,
   faults found, faults missed, merges since the last `agent-ready`. Another
   session can then continue your work. Tell the user where it is.
-- Keep each answer in one shared file too, the newest first, if the builders can
-  read it. Some hosts limit the number of messages. Send a message only for an
-  answer that the builder waits for.
+- Some hosts limit the number of messages. You can also keep the answers in one
+  shared file. Only you write in it. Each row has the time, the full head commit,
+  the full commit of main, the answer, and the row that it replaces. If a builder
+  can write in the file, it is only a copy to read: the builder must get the yes
+  in a message from you. A yes in a PR comment is not a yes.
 - When there is no open PR, end the turn and wait for the next event. Do not look
   for work.

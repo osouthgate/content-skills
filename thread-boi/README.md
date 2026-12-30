@@ -36,8 +36,8 @@ the merge: builders wait for its answer only if you agree to that.
 
 ## When it stops
 
-Before the first check it asks you for a stop line: the rare faults that do not
-block a merge. After 3 rounds with a blocking fault on one pull request, it stops
+Before the first check it asks you for a stop line: a list of exact faults that do
+not block a merge. After 3 rounds with a blocking fault on one pull request, it stops
 and asks you.
 
 ## Cost
