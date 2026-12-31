@@ -23,7 +23,10 @@ green, because nobody looks at it again.
    list or loop that matched nothing gives a vacuous pass. So does an
    assertion behind an `if` that is never true, a runner flag that allows
    "no tests", and a skipped test that the report counts as passed. Make the
-   check fail on an empty input.
+   check fail on an empty input. For random input, name the kinds of input that
+   it never makes, such as two equal lines. Count cases where the behaviour
+   actually ran, not just trials; add a fixed example for an omitted kind that
+   matters to the promised behaviour, or report it as unverified.
 3. **See it fail once.** Run the check before the change and see it fail. If
    the state before the change is not broken, break the behaviour on purpose
    (flip a condition, return a wrong value, skip the effect), see the check

@@ -42,7 +42,7 @@ PR <number> at <commit>, on main <commit>: yes | yes when only <file and exact n
 Replaces: <my earlier answer, or none>
 
 Checks: doc-diet <shown|said|missing|not needed>, test-diet <...>, check-my-work <...>
-        (my source: installed | pulled in | short check)
+        (my source: installed | pulled in | short check; my result for each check I had to run)
 I ran: <command>: <counts>. The PR says <counts>. With open PRs <numbers and commits>: <result>. Left out, only read: <numbers, or none>.
 I broke: <behaviour>: <test that failed, or "no test failed">.
 I tried to get past: <guard>: <result, or "no new guard">.

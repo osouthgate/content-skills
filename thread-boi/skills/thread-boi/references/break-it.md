@@ -41,11 +41,28 @@ adds.
 - **A change while something waits.** Open the dialog or start the request. Then
   change the document, the tab or the user, close it, or undo. The answer must go
   to the correct place or to no place.
+- **A disk or a server that does not answer.** Hold one read, write or request, and
+  let the others go on. Hold work that the user does not see too, such as a save of a
+  hidden tab or a refresh. Then do the usual work in a different place: it must not
+  wait. Close, delete or undo what the held work belongs to, and let the work end. No
+  old data can come back.
+- **Another new feature.** For each feature that merged a short time ago or is still
+  open, ask what the two share: a setting, a queue, a file, a place on the screen. Use
+  both at the same time. Each one can pass alone and hide or stop the other. The PR
+  that merges second gets a test for the pair.
+- **A small window and the keyboard.** For a change that the user sees, use the
+  smallest window that the product permits, and also half a screen. Read all the words
+  of each message, also the messages of a failure. Go to each new control with the
+  keyboard, and look for the mark that shows where the focus is.
 - **Random input.** For a parser, an editor command or a rewrite, make thousands
   of small random inputs and compare the result with a second source: the code of
   main, a known library, or a new start from the same data. Use a seed. Count the
   cases where the command did something, because a run that changed nothing proves
-  nothing. Report the shortest input that fails.
+  nothing. Put equal parts in the input, such as two equal lines or names: code that
+  compares or joins often takes the wrong one. If the test leaves out a kind of input,
+  say so in the answer. If you can, make the input from steps whose result you know
+  before you call the code. Then break the code one time, and see the random test find
+  it. Report the shortest input that fails.
 - **Data from the last version.** If the PR changes what is stored, make a file
   with the code of main and read it with the PR.
 - **Input with no end.** Leave out the last quote, bracket or line end.

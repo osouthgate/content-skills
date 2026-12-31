@@ -35,6 +35,19 @@ The user may paste a summary; otherwise search git history, merged PRs and
 CI logs. This is the highest-signal input. Feed it into every section below.
 When a source is inaccessible, say so and continue with the examples you have.
 
+**Repeat audit:** read the last report first. Compare its measures with the new ones,
+such as the size of the largest file. A finding that was open in the last report needs a
+decision now: propose a tracked issue with an owner (reuse an existing one), or
+recommend closing it with evidence. Record any decision still needed; do not
+close or create issues in this read-only phase. Repeat the cold-start timing on
+the first audit, if the last one was blocked/unverified, if the map, layout,
+install or start commands, dependencies, tooling or environment changed, or at
+each fourth audit (record the index in the report). Otherwise cite the last
+verified result, date and revision
+as historical, not a current timed run. Still check current tool availability
+and recent mistakes each time. If the prior report or audit count is unavailable,
+do a fresh cold start.
+
 ## Phase 1 — Grounded audit
 
 Work on a clean view of the repo (`git status` clean, or note what is dirty).
@@ -57,7 +70,8 @@ PRs or commits. Strip platform auto-added PR footers from anything you publish.
 
 - Where can an agent **not** run the software or **not** see the result (missing
   scripts, no dev server, no fixture, heavy manual steps, UI with no driver)?
-- Pick a recurring fault or a frequently changed feature. In a fresh session or
+- When a fresh cold-start timing is due (see Repeat audit), pick a recurring
+  fault or a frequently changed feature. In a fresh session or
   on first navigation, start from plain words without file or test names.
   Time two milestones from that point. Find the owning file by following the
   entry point, then exercise the behaviour. Cite any misleading map entry.
@@ -76,8 +90,9 @@ PRs or commits. Strip platform auto-added PR footers from anything you publish.
 
 - Isolated environments: worktrees, containers, env files, conflicting ports or
   shared databases.
-- Dependency setup and boot time from a fresh checkout. Record these separately
-  from the time to find and test the behaviour.
+- Dependency setup and boot time from a fresh checkout when a cold start is due.
+  Record these separately from the time to find and test the behaviour; otherwise
+  cite the last verified timings and their revision.
 - **Flaky tests** and race-prone checks; tie them to CI job names when known.
 
 ### 4. Prune the rulebook
