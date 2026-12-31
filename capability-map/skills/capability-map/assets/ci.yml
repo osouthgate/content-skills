@@ -34,7 +34,7 @@ jobs:
           # If you and your agents share one login, use labels in place of the review: delete the
           # `state` lines, add `labeled, unlabeled, opened, synchronize, reopened` as pull_request
           # types, and turn on these lines. The failed check prints the name of the label.
-          # A label is for one exact change. It shows at most 34 characters of the id. An agent with your login can add it too.
+          # A label is for one exact change. It shows at most 34 characters of the id (33 for a replaced proof). An agent with your login can add it too.
           #   while read -r label; do args+=(--approve "$label"); done < <(
           #     gh api --paginate "repos/$GITHUB_REPOSITORY/issues/$PR/labels" --jq '.[].name')
           python3 scripts/capmap.py check "${args[@]}"
