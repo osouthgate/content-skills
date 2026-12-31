@@ -1,7 +1,7 @@
 {
   "name": "capability-map",
-  "description": "A very light map of what a product promises: .feature files with one Rule per capability, proof for each rule (SLAs too), and a check that fails on missing or stale proof and new, changed or removed rules.",
-  "version": "0.2.0",
+  "description": "A very light map of what a product promises: .feature files with one Rule per capability, proof for each rule (SLAs too), and a check that fails on missing, stale or replaced proof and new, changed or removed rules.",
+  "version": "0.3.0",
   "author": {
     "name": "Oliver Southgate",
     "url": "https://github.com/osouthgate"

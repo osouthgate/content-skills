@@ -47,7 +47,7 @@ the feature goes, in the same change, with the person's yes. Do not make an arch
 The script is `scripts/capmap.py`, beside this file.
 
 1. **Find** the rule for the change: `capmap.py list <word>` (part of a file path,
-   id or title). Try a second word before you say that there is no rule. Do not read all the `.feature` files. A change with no visible behaviour
+   id or title). It prints 10 rules and a count of the rest. Try a second word before you say that there is no rule. Do not read all the `.feature` files. A change with no visible behaviour
    (wording, refactor) needs no rule.
 2. **New or changed words:** if the person's request already says a new rule, write
    it in their words and tell them. Otherwise show the exact words and wait for a
@@ -65,8 +65,8 @@ The script is `scripts/capmap.py`, beside this file.
    the proof stale.
 5. **Check:** `capmap.py check`. It runs each proof command again. Report each line
    it prints, as it is. `--cached` skips the commands, so say that you used it.
-   `--base <ref>` also fails on each new, changed or removed agreed rule, and prints
-   an approval for that exact change. Never pass `--approve` or `--approved`, add a
+   `--base <ref>` also fails on each new, changed or removed agreed rule, and on a
+   proof that was replaced. It prints an approval for that exact change. Never pass `--approve` or `--approved`, add a
    label or remove `@draft` without the person's yes.
 
 ## SLAs

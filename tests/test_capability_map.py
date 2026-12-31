@@ -161,13 +161,47 @@ class CapabilityMapTest(unittest.TestCase):
         self.write("\ufeff@draft\nFeature: D\n  @id:later\n  Rule: Later\n", "later.feature")
         self.assertIn("later\tdraft", self.run_map("list")[1])
 
-    def test_a_replaced_proof_is_noted(self):
+    def test_a_replaced_proof_needs_the_owner(self):
         self.run_map("prove", "find", "--", *OK)
         self.git("init", "-q")
         self.git("add", ".")
         self.git("commit", "-qm", "base")
-        self.run_map("prove", "find", "--", sys.executable, "-c", "print(1)")
-        self.assertIn("find: the proof was replaced", self.run_map("check", "--base", "HEAD")[1])
+        self.assertEqual(self.run_map("check", "--base", "HEAD")[0], 0)
+        self.run_map("prove", "find", "--", sys.executable, "-c", "print('1 passed')")
+        code, out = self.run_map("check", "--base", "HEAD")
+        self.assertEqual(code, 1)
+        self.assertIn("find: the proof was replaced", out)
+        approval = re.search(r"proof:\S+@[0-9a-f]{10}", out).group()
+        self.assertLessEqual(len(approval), 50)
+        self.assertEqual(self.run_map("check", "--base", "HEAD", "--approved")[0], 0)
+        self.assertEqual(self.run_map("check", "--base", "HEAD", "--approve", approval)[0], 0)
+        # The approval is for that command only.
+        self.run_map("prove", "find", "--", sys.executable, "-c", "print('2 passed')")
+        self.assertEqual(self.run_map("check", "--base", "HEAD", "--approve", approval)[0], 1)
+
+    def test_the_same_proof_run_again_needs_no_owner(self):
+        self.run_map("prove", "find", "--", *OK)
+        self.git("init", "-q")
+        self.git("add", ".")
+        self.git("commit", "-qm", "base")
+        self.run_map("prove", "find", "--", *OK)
+        self.assertEqual(self.run_map("check", "--base", "HEAD")[0], 0)
+
+    def test_echo_is_not_a_test(self):
+        code, out = self.run_map("prove", "find", "--", "echo", "1 passed")
+        self.assertNotEqual(code, 0)
+        self.assertIn("tests nothing", out)
+        self.assertFalse((self.dir / "features/proof.json").exists())
+
+    def test_list_prints_ten_rules_and_counts_the_rest(self):
+        self.write("Feature: Big\n" + "".join(f"  @id:big.{n}\n  Rule: Thing {n} works\n" for n in range(25)), "big.feature")
+        out = self.run_map("list", "thing")[1]
+        self.assertEqual(sum(line.startswith("big.") for line in out.splitlines()), 10)
+        self.assertIn("15 more", out)
+        found = json.loads(self.run_map("list", "thing", "--json")[1])
+        self.assertEqual((len(found["rules"]), found["total"]), (10, 25))
+        self.assertEqual(sum(line.startswith("big.") for line in self.run_map("list", "thing", "--all")[1].splitlines()), 25)
+        self.assertNotIn("more", self.run_map("list", "thing 7")[1])
 
     def test_a_missing_program_records_nothing(self):
         code, out = self.run_map("prove", "find", "--", "no-such-program")

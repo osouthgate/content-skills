@@ -106,7 +106,7 @@ def proofs_at(ref, root):
 def no_op(command):
     """The obvious commands that pass and test nothing. It cannot catch them all."""
     name = pathlib.PurePath(command[0]).name
-    return (name in ("", "true", ":")
+    return (name in ("", "true", ":", "echo", "printf")
             or (name.startswith(("python", "node")) and command[1:2] in (["-c"], ["-e"]) and command[2:] in (["pass"], [""]))
             or (name in ("sh", "bash", "dash", "zsh") and command[1:2] == ["-c"]
                 and "".join(command[2:3]).strip() in ("", "true", ":", "exit", "exit 0")))
@@ -225,6 +225,7 @@ def main(argv=None):
     sub = parser.add_subparsers(dest="verb", required=True)
     lister = sub.add_parser("list", help="list [word]: rules with the word in their file path, id or title")
     lister.add_argument("word", nargs="?", default="")
+    lister.add_argument("--all", action="store_true", help="print each rule found, not only the first 10")
     prove = sub.add_parser("prove", help="prove <id> -- <command>, or prove <id> --file <report>")
     prove.add_argument("id")
     prove.add_argument("--file")
@@ -232,9 +233,9 @@ def main(argv=None):
     prove.add_argument("command", nargs="*")
     check = sub.add_parser("check")
     check.add_argument("--cached", action="store_true", help="trust proof.json; do not run the proof commands")
-    check.add_argument("--base", help="fail if an agreed rule changed since this git ref")
+    check.add_argument("--base", help="fail if an agreed rule or its proof changed since this git ref")
     check.add_argument("--approved", action="store_true", help="the owner approved all those changes")
-    check.add_argument("--approve", action="append", default=[], metavar="rule:ID@DIGEST",
+    check.add_argument("--approve", action="append", default=[], metavar="KIND:ID@DIGEST",
                        help="the owner approved this one change; the check prints the value")
     for command in (lister, check):
         command.add_argument("--json", action="store_true", help="print one JSON object")
@@ -256,11 +257,15 @@ def main(argv=None):
                       key, "planned" if "@planned" in rule["tags"] else "proven"),
                   "title": rule["title"], "path": rule["path"]}
                  for key, rule in rules.items() if any(word in text.lower() for text in (key, rule["path"], rule["title"]))]
+        # A broad word must not fill the reader's context.
+        total, found = len(found), found if args.all else found[:10]
         if args.json:
-            print(json.dumps({"rules": found}))
+            print(json.dumps({"rules": found, "total": total}))
         else:
             for rule in found:
                 print(f"{rule['id']}\t{rule['state']}\t{rule['title']}")
+            if total > len(found):
+                print(f"{total - len(found)} more; give a narrower word, or --all")
         return 0
 
     if args.verb == "prove":
@@ -301,8 +306,14 @@ def main(argv=None):
         before = proofs_at(args.base, args.root)
         for key, proof in proofs.items():
             old = before.get(key)
-            if old and key in rules and (old.get("run"), old.get("file")) != (proof.get("run"), proof.get("file")):
-                notes.append(f"{key}: the proof was replaced since {args.base}; read it in review")
+            kinds = [json.dumps([p.get("run"), p.get("file")]) for p in (old, proof) if p]
+            if old and key in rules and kinds[0] != kinds[1]:
+                # The words have a lock, so the proof needs one too: a weaker command still passes.
+                approval = f"proof:{key[:33]}@{hashlib.sha256((key + ' ' + ' > '.join(kinds)).encode()).hexdigest()[:10]}"
+                if args.approved or approval in args.approve:
+                    notes.append(f"{key}: the proof was replaced since {args.base} (approved by the owner)")
+                else:
+                    failed.append(f"{key}: the proof was replaced since {args.base}; the owner must approve this: {approval}")
         for key, what, approval in changes(rules_at(args.base, args.root), rules):
             if args.approved or approval in args.approve:
                 notes.append(f"{key}: {what} (approved by the owner)")
