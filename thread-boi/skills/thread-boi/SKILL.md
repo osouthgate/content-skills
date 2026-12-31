@@ -42,8 +42,8 @@ Your yes means "I tested the claims". It is not permission to merge.
 
 | Skill | When | It is needed for |
 |---|---|---|
-| `doc-diet` | each PR | docs that are still true and not repeated |
-| `test-diet` | each PR | tests that can fail |
+| `doc-diet` | short check on each PR; scan after 4 or 5 merges | docs that are still true and not repeated |
+| `test-diet` | short check on each PR; scan after 4 or 5 merges | tests that can fail |
 | `check-my-work` | each PR, last | the builder's own report |
 | `can-it-fail` | each PR | your own proof |
 | `exact-term` | a PR that adds or changes a rule or a promise with a vague word | words that a check can test |
@@ -124,7 +124,9 @@ the computer that it runs on. A scratch folder or a clone does not stop that.
 2. **List the claims.** Read the PR text, its comments and the diff. Write each
    claim that can be false: test counts, "failed first", "nothing to remove",
    "no feature code changed", "fixes #12".
-3. **Did each check run?** For `doc-diet`, `test-diet` and `check-my-work`:
+3. **Did each check run?** On one PR, `doc-diet` and `test-diet` are the short
+   checks in [references/short-checks.md](references/short-checks.md), for the
+   changed docs and tests only. For these two and `check-my-work`:
    `shown` (there is a result that names what it looked at), `said` (only a
    sentence), `missing`, or `not needed` with the reason. Look in the PR and in the builder's thread.
    `said` and `missing` are not a pass. Run that check yourself on the changed
@@ -143,9 +145,6 @@ the computer that it runs on. A scratch folder or a clone does not stop that.
      each pass and fail together. That fault is for the PR that merges second.
      Tell both builders. For the other open PRs, compare the changed files only,
      and name each one as left out in the answer.
-   - Run the `doc-diet` and `test-diet` scanners. Compare the output
-     with main, so that you report only what this PR adds. A flag is a place to
-     look, not a fault.
    - Follow each changed instruction in the docs as a new reader would.
    - **Break it, and get past it.** Break the behaviours where a silent failure
      costs most, one at a time, and see a test fail. Three are enough for most
@@ -202,7 +201,9 @@ with the break.
 ## Between PRs
 
 - **After 4 or 5 merges:** on main, do phase 1 of `agent-ready`, then the scan
-  steps of `subtract` and `code-optimiser`. Change nothing. Read the code behind
+  steps of `doc-diet`, `test-diet`, `subtract` and `code-optimiser`. Compare the
+  numbers with the last scan. A flag is a place to look, not a fault. Change
+  nothing. Read the code behind
   each signal, and drop the false ones. Send one report to the user, or to the
   builder if the user is away: at most 5 findings, the most important first. Do
   not start phase 2. Set the count in the log to 0.

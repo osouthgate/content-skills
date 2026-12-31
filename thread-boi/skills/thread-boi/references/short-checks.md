@@ -1,8 +1,8 @@
 # Short checks
 
-Use these only when a skill is not installed and you cannot pull it in. They
-are the core of each skill, without its scripts. Say `short check` in the
-answer, because they find less.
+They are the core of each skill, without its scripts. Use `doc-diet` and `test-diet`
+from here on each PR. Use the others only when a skill is not installed and you cannot
+pull it in. Say `short check` in the answer, because they find less.
 
 **doc-diet**
 - For each changed doc: is each command, path, name and number true at this
