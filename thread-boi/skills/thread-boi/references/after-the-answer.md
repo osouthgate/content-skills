@@ -31,10 +31,16 @@ look at it yourself.
 
 Then send a new answer with the new pair. The old answer ends here.
 
-**Test the join before it exists.** If you know which PR merges first, make the join in
-your copy and run the full check on it. Note its tree: `git rev-parse HEAD^{tree}`. If
-the real join has the same tree, each file is the same as the one that you tested, so
-steps 2, 3 and 4 are done. Step 5 stays.
+**Test the join before it exists.** If you know which PR merges first, make the join
+in your authorized copy and run the full check on it. Record its head, base, tree
+(`git rev-parse HEAD^{tree}`), command, test environment and result. If the real
+join has the same tree, reuse only the results that depend on that tree and
+unchanged inputs. Still do steps 1–3 and 5 for the actual pair: read the new claims,
+commits, approvals and reviews. Checks that use a commit, history, base, labels,
+approval, environment, external state or generated inputs need fresh evidence for
+the real pair if those inputs changed or cannot be verified. Required host checks
+must pass on the revision the host requires. A matching tree never carries an
+approval or verdict forward by itself.
 
 Nothing on the host makes a builder follow this. If the host has a merge queue, or a
 branch rule that needs a branch at the newest main, suggest it to the user. Without
@@ -54,6 +60,12 @@ that the PR calls. Answer: no, guests can open the page.
 limit in `export.test.ts` goes from 5 to 30 seconds. The new commit has that line, and
 also a longer wait in `upload.ts`. The tests pass. Step 2 finds it. Answer: not yet,
 the change in `upload.ts` needs a check.
+
+**Same tree, different gate.** The tested join and the real join have identical
+files, but a proof check compares with a different base and needs a new owner
+approval. Reuse the file-only unit results; run the base-sensitive check for the
+real pair and read the reviews. If the approval or required check is missing,
+the answer is not yes.
 
 **A mechanical correction.** You named the same line. `range-diff` shows only that
 line. Main got one commit, which changes a word in a guide that the PR does not touch.

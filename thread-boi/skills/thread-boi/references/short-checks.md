@@ -5,18 +5,25 @@ from here on each PR. Use the others only when a skill is not installed and you 
 pull it in. Say `short check` in the answer, because they find less.
 
 **doc-diet**
-- For each changed doc: is each command, path, name and number true at this
-  commit? Run the commands.
-- Did this PR change something that another doc still describes? Search the
-  docs for the old name.
+- For each changed or affected doc: is each command, path, name and number true
+  at this commit? Exercise only authorized commands in the disposable copy;
+  inspect or simulate the rest and report what is unverified.
+- Did this PR change something that another, unchanged doc still describes?
+  Search for old names, paths, commands and promises. Check the affected docs
+  even on a code-only PR.
 - Does a new paragraph repeat one that exists? One fact has one home.
 
 **test-diet**
-- For each new or changed test: does it have an assertion, on a list or count
-  that is not empty? Does it sleep, or is it skipped?
-- Break the behaviour. If the test still passes, it proves nothing.
-- Change an internal name. If the test fails, it tests the internals.
-- For each deleted test: which kept test covers the same behaviour?
+- For each new, changed or affected test: does it have an assertion, on a list
+  or count that is not empty? Does it sleep, or is it skipped?
+- For each changed promise find the test that covers it, even if unchanged.
+  Break the behaviour in a copy: look for the expected failing assertion,
+  not a build error or unrelated failure. If it passes, find what it protects
+  before reporting the gap.
+- Change an internal detail without changing behaviour or breaking the build;
+  failure may show the test is coupled to internals.
+- For each deleted test: which kept test proves the same particular behaviour?
+  Repeat the break with the final kept suite.
 
 **check-my-work** (the builder answers these; you check the evidence)
 - Goal: does the PR do all of the request, in the user's words?
