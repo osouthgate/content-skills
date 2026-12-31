@@ -179,6 +179,37 @@ class CapabilityMapTest(unittest.TestCase):
         self.run_map("prove", "find", "--", sys.executable, "-c", "print('2 passed')")
         self.assertEqual(self.run_map("check", "--base", "HEAD", "--approve", approval)[0], 1)
 
+    def test_no_proof_command_runs_until_the_owner_approved(self):
+        def writes(name):
+            return [sys.executable, "-c", f"open({name!r}, 'a').write('x'); print('1 passed')"]
+        self.write(FIND + "\n  @id:later @draft\n  Rule: Later\n")
+        self.run_map("prove", "find", "--", *writes("old"))
+        self.git("init", "-q")
+        self.git("add", ".")
+        self.git("commit", "-qm", "base")
+        store = self.dir / "features/proof.json"
+        proofs = json.loads(store.read_text(encoding="utf-8"))
+        # Written by hand, because `prove` runs the command. The draft shares it, and needs no approval of its own.
+        proofs["find"]["run"] = writes("new")
+        proofs["later"] = {**proofs["find"]}
+        store.write_text(json.dumps(proofs), encoding="utf-8")
+        ran = lambda: [name for name in ("old", "new", "other") if (self.dir / name).exists()]
+        (self.dir / "old").unlink()
+        code, out = self.run_map("check", "--base", "HEAD")
+        self.assertEqual((code, ran()), (1, []))
+        self.assertIn("no proof command ran", out)
+        approval = re.search(r"proof:\S+@[0-9a-f]{10}", out).group()
+        self.assertEqual(json.loads(self.run_map("check", "--base", "HEAD", "--json")[1])["problems"],
+                         [line for line in out.splitlines() if line.startswith("find: the proof was replaced")])
+        self.assertEqual(ran(), [])
+        self.run_map("check", "--base", "HEAD", "--approve", approval)
+        self.assertEqual(ran(), ["new"])
+        # An old approval is not for another command.
+        proofs["find"]["run"] = writes("other")
+        store.write_text(json.dumps(proofs), encoding="utf-8")
+        self.assertEqual(self.run_map("check", "--base", "HEAD", "--approve", approval)[0], 1)
+        self.assertEqual(ran(), ["new"])
+
     def test_the_same_proof_run_again_needs_no_owner(self):
         self.run_map("prove", "find", "--", *OK)
         self.git("init", "-q")

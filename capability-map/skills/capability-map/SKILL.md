@@ -66,7 +66,8 @@ The script is `scripts/capmap.py`, beside this file.
 5. **Check:** `capmap.py check`. It runs each proof command again. Report each line
    it prints, as it is. `--cached` skips the commands, so say that you used it.
    `--base <ref>` also fails on each new, changed or removed agreed rule, and on a
-   proof that was replaced. It prints an approval for that exact change. Never pass `--approve` or `--approved`, add a
+   proof that was replaced. It prints an approval for that exact change, and runs no
+   proof command until the person approved each one. Never pass `--approve` or `--approved`, add a
    label or remove `@draft` without the person's yes.
 
 ## SLAs

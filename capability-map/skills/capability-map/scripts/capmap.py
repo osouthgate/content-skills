@@ -302,6 +302,7 @@ def main(argv=None):
 
     failed = [f"{key}: {why}" for key, why in problems(rules, proofs, today)]
     notes = [f"{key}: proof for a rule that is gone; the next prove removes it" for key in proofs if key not in rules]
+    waiting = False
     if args.base:
         before = proofs_at(args.base, args.root)
         for key, proof in proofs.items():
@@ -313,13 +314,18 @@ def main(argv=None):
                 if args.approved or approval in args.approve:
                     notes.append(f"{key}: the proof was replaced since {args.base} (approved by the owner)")
                 else:
+                    waiting = True
                     failed.append(f"{key}: the proof was replaced since {args.base}; the owner must approve this: {approval}")
         for key, what, approval in changes(rules_at(args.base, args.root), rules):
             if args.approved or approval in args.approve:
                 notes.append(f"{key}: {what} (approved by the owner)")
             else:
+                waiting = True
                 failed.append(f"{key}: {what}; the owner must approve this: {approval}")
-    if not args.cached:
+    if waiting and not args.cached:
+        # A command that the owner has not seen must not run, also not through a rule that shares it.
+        notes.append("no proof command ran: a change still needs the owner")
+    elif not args.cached:
         # problems() has already reported known no-op proofs; never execute them.
         commands = {tuple(p["run"]) for k, p in proofs.items() if k in rules and "run" in p and not no_op(p["run"])}
         for command in sorted(commands):
