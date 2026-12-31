@@ -35,6 +35,12 @@ The user may paste a summary; otherwise search git history, merged PRs and
 CI logs. This is the highest-signal input. Feed it into every section below.
 When a source is inaccessible, say so and continue with the examples you have.
 
+**Repeat audit:** read the last report first. Compare its measures with the new ones,
+such as the size of the largest file. A finding that was open in the last report needs a
+decision now: propose an issue with an owner, or close it with the reason. Do not only repeat
+it. Time a new cold start if the map, the layout or the start commands changed, and also
+at each fourth audit. If not, cite the last result and its date.
+
 ## Phase 1 — Grounded audit
 
 Work on a clean view of the repo (`git status` clean, or note what is dirty).

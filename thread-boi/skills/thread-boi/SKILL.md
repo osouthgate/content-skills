@@ -128,7 +128,9 @@ the computer that it runs on. A scratch folder or a clone does not stop that.
    `shown` (there is a result that names what it looked at), `said` (only a
    sentence), `missing`, or `not needed` with the reason. Look in the PR and in the builder's thread.
    `said` and `missing` are not a pass. Run that check yourself on the changed
-   files, use your result, and tell the builder what was missing.
+   files, use your result, and tell the builder what was missing. Write the state
+   of each check in your log line. A yes with no state means that you forgot this
+   step.
 4. **Test the claims.** For a PR that changes only docs, run the full check one
    time, follow the changed instructions, and go to step 5. For all other PRs:
    - Run the repo's full check command. Compare the counts with the PR. If some
@@ -150,8 +152,9 @@ the computer that it runs on. A scratch folder or a clone does not stop that.
      PRs. If the PR adds a guard, try to make the bad change and keep the guard
      green. Read [references/break-it.md](references/break-it.md) first.
    - **Try what the tests do not try:** a very large input, a change while
-     something waits, random input, and data from the last version. The same
-     file has the steps.
+     something waits, a disk that does not answer, random input with equal parts,
+     another new feature at the same time, a small window, and data from the last
+     version. The same file has the steps.
    - **Read the other reviews.** Try each finding yourself. They can see what
      you missed.
    - Compare the diff with the stated scope.
@@ -203,6 +206,8 @@ with the break.
   each signal, and drop the false ones. Send one report to the user, or to the
   builder if the user is away: at most 5 findings, the most important first. Do
   not start phase 2. Set the count in the log to 0.
+- **In the same step, read the log for the last merges.** If one type of fault is
+  there two times, also in different PRs, use `5-whys` on it now.
 - **When CI has real runs, and a PR changes CI or CI is slow:** use only the
   report and the workflow scan of `ci-optimiser`. Do not change a workflow. With
   no runs, write `not needed: no CI runs`.
@@ -223,7 +228,7 @@ with the break.
   the builder the cause and one mechanical check that stops it (`agent-ready`
   explains how).
 - Keep one log outside the repo, one line for each PR: number, commits, answer,
-  faults found, faults missed, merges since the last `agent-ready`. Another
+  the state of each check, faults found, faults missed, merges since the last `agent-ready`. Another
   session can then continue your work. Tell the user where it is.
 - Some hosts limit the number of messages. You can also keep the answers in one
   shared file. Only you write in it. Each row has the time, the full head commit,

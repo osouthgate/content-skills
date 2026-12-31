@@ -31,6 +31,11 @@ look at it yourself.
 
 Then send a new answer with the new pair. The old answer ends here.
 
+**Test the join before it exists.** If you know which PR merges first, make the join in
+your copy and run the full check on it. Note its tree: `git rev-parse HEAD^{tree}`. If
+the real join has the same tree, each file is the same as the one that you tested, so
+steps 2, 3 and 4 are done. Step 5 stays.
+
 Nothing on the host makes a builder follow this. If the host has a merge queue, or a
 branch rule that needs a branch at the newest main, suggest it to the user. Without
 one, main can move between your look and the merge, so keep that time short.
