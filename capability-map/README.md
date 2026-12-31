@@ -46,7 +46,8 @@ Python 3.9 or newer. No packages.
   A pull request can edit the workflow, so keep the workflow under owner review.
 - `check --cached` skips the commands, so a code change does not fail it.
 - `check` runs the commands in `proof.json`. Treat it like running the tests
-  of that branch.
+  of that branch. With `--base`, no command runs while a change still needs the owner.
+  An approval says that the change is wanted. It does not make the code of that branch safe to run.
 
 ## Install
 
