@@ -69,5 +69,6 @@ the answer is not yes.
 
 **A mechanical correction.** You named the same line. `range-diff` shows only that
 line. Main got one commit, which changes a word in a guide that the PR does not touch.
-The builder ran the full check on the new pair: 412 of 412. Answer: yes, for the new
-pair. You did not run the tests again.
+The builder ran the full check on the new pair: 412 of 412. You ran only the changed
+test at the new head: it fails with the slow code and passes with the correct code.
+Answer: yes, for the new pair. You did not run the other tests again.

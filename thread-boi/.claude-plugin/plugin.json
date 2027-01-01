@@ -1,7 +1,7 @@
 {
   "name": "thread-boi",
   "description": "A separate checker thread for the pull requests of other threads: confirms that the quality skills ran, tests their claims and answers yes or no before the merge. Never edits the code.",
-  "version": "0.3.0",
+  "version": "0.4.0",
   "author": {
     "name": "Oliver Southgate",
     "url": "https://github.com/osouthgate"

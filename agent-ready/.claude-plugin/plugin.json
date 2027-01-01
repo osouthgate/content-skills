@@ -1,7 +1,7 @@
 {
   "name": "agent-ready",
   "description": "Check whether a new agent can find the code and test a change. Compare documented tools with what is available and improve the repo in approved steps.",
-  "version": "0.2.1",
+  "version": "0.2.2",
   "author": {
     "name": "Oliver Southgate",
     "url": "https://github.com/osouthgate"

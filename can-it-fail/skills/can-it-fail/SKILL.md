@@ -31,9 +31,21 @@ green, because nobody looks at it again.
    the state before the change is not broken, break the behaviour on purpose
    (flip a condition, return a wrong value, skip the effect), see the check
    fail, then undo the break. If you cannot do this, say why.
-4. **Do not count these as a pass.** A skip. A retry until green. An ignored
+   Do this again when you change a limit, a wait or an expected value in a check:
+   with the new value, the broken code must still fail and the correct code must
+   pass, at the final commit.
+4. **Use rules that the change cannot edit.** If a check reads its rules, its list
+   or its approvals from the change that it checks, the change can approve itself.
+   - **Rules and the checker:** run them from one full commit of the main branch,
+     and write it down. New tests can come from the change. They add to the rules
+     of main and do not replace them.
+   - **Approvals:** read them from a record that only the owner can write. An
+     approval is for one exact change, head and base. A label or a file that the
+     author can write is not an approval, and one approval does not cover a total
+     of many changes. If main moved, check again.
+5. **Do not count these as a pass.** A skip. A retry until green. An ignored
    exit code. A timeout that ended the run.
-5. **Report the proof.** One line: the count, and how you saw the check fail.
+6. **Report the proof.** One line: the count, and how you saw the check fail.
 
 ## Example
 
