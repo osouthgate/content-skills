@@ -176,9 +176,10 @@ the computer that it runs on. A scratch folder or a clone does not stop that.
    - **Yes:** every check ran, by the builder or by you, and the claims that
      matter are true.
    - **Yes when only this changes:** one mechanical correction is open, such as a
-     time limit in a test or a wrong word. Give the file and the exact new lines.
+     wrong word or a time limit in a test. Give the file and the exact new lines.
      You still look at the final diff before the merge, but you do not start the
-     full check again. For a change of behaviour, say no.
+     full check again. A new limit or expected value needs new evidence at the final
+     commit: that test fails with the broken code and passes with the correct code. For a change of behaviour, say no.
    - **No:** there is at least one blocking fault.
    - **Cannot check:** say what stopped you. This is not a yes.
 7. **Check the fix.** After a new push, check the faults and what changed since

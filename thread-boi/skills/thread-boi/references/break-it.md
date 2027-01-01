@@ -26,8 +26,10 @@ names. Make the bad change and try to keep the guard green:
 - Change the guard in the same PR as the thing that it guards.
 - Look for a protection that turns itself off, for example a sandbox that is off
   for root.
-- Start the guard from an old branch. It must not use the old checks of that branch.
+- Start the guard for an old branch. It must use the checks of a named main commit,
+  not those of the branch, and refuse an old base.
 - Give it two changes, and an approval for one of them only. It must refuse the other.
+  Give it an approval that the author wrote. It must refuse that too.
 
 Then look for what it stops by mistake. For a limit, give it usual input beside the
 bad one, and input just below the limit. A protection must not stop the user's own

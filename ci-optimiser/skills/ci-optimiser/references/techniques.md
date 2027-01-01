@@ -222,14 +222,22 @@ several times in random order with the same test names.
   schedule in the file is not proof that it runs.
 - **When the monthly minutes are the limit** (a private repository with a small
   allowance), multiply the minutes of one full run by the runs in a month before you
-  tune anything. If pull-request runs do not fit, the owner can choose one full run
-  each night, only if the default branch changed since the last full run that
-  finished, and a start by hand for one commit. Say what this gives up: a fault can
-  stay on the default branch for a day. So the full suite must run locally before
-  each merge, and a named person or agent must read each night's result.
-- **Make it safe:** a start by hand uses the workflow and the checks of the default
-  branch, and takes the commit as an input. If it uses those of the branch, the branch
-  can change its own checks.
+  tune anything. If pull-request runs do not fit, one full run each night, only if
+  the default branch changed since the last full run that finished, can be the
+  answer. It gives up proof before the merge, so the rules "Never trade proof for
+  speed" and "Settings are the owner's" in SKILL.md apply: never remove a required
+  check, and propose this only as a policy that the owner approves in words.
+- **Make it safe:**
+  - Keep cheap checks on the pull request, run from the default branch, if they fit.
+  - Before each merge, record the full suite run with its command, counts, head and
+    base. A local run that the author reports is weaker than a protected check. Say
+    so, and do not show it as one.
+  - Name who reads each night's result, and what occurs after a failure or a night
+    with no run: find the merge, correct or revert it, and make no release.
+  - A start by hand uses the workflow and the checker of the default branch. It takes
+    the full commit, never a branch name, and compares it with the current base.
+    See it refuse a bad commit before it installs or runs anything from it. A pass
+    there is for that commit. It is not a pass of the default branch.
 - **The job limit** must come from a run on that runner, not from a local time. Let
   the first run end, then set the limit with room above it. A run that is cancelled at
   the limit has no full result, and its minutes are lost. This limit protects the

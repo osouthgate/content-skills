@@ -98,8 +98,12 @@ folder. Below, `SKILL` means that folder.
      or authorized retirement. Keep a skip only if it names a dated reason,
      such as an open card, or depends on a missing setting. Report it as unrun.
    - Sleeps: wait for a condition, or use a fake clock. A fixed sleep makes a
-     test flaky. To show that something does not occur, wait for a later event that
-     comes after it. Use a fixed wait only if there is no such event, and say why.
+     test flaky. To show that something does not occur, wait for an event which
+     proves that all work that could cause it has ended, or empty the queue with a
+     fake clock. Then assert. An event that is only later is not enough: "ready" can
+     show while a forbidden write still waits in the queue. To prove the test, add
+     the forbidden action with a delay and see the test fail. If no event gives this
+     proof, watch for a fixed time and say that the test proves only that time.
    - Over-mocked tests: use the real code with a fake at the outer edge
      (network, clock, disk). Assert what the outside system receives. A call to
      an internal helper is not behaviour.
