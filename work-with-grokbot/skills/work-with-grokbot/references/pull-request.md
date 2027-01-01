@@ -4,7 +4,8 @@ Grok Bot writes its answer as a comment on a GitHub pull request. A Claude cloud
 session that watches that pull request wakes when the comment arrives. Nothing polls.
 
 **Tested once (1 January 2027):** a short comment, written after the user pasted the
-request into Grok Bot by hand. The session woke about 11 seconds after the comment.
+request into Grok Bot by hand. The session woke about 11 seconds after the comment (comment to wake, not the whole
+task).
 **Not tested:** a long result, a routine with nobody there, a webhook start, and any
 asker that is not a Claude cloud session. It is a manual, experimental route.
 
@@ -29,8 +30,10 @@ many asks. Subscribe to it **before** you send an ask.
 
 ## 2. Send the ask
 
-Make an id (`YYYYMMDDTHHMMSS-xxxx`). Before you send, write down in this session:
-repository, pull request, id, goal, and when you stop waiting. The text for the bot:
+Make an id (`YYYYMMDDTHHMMSS-xxxx`). Before you send, write a record somewhere that
+is still there if the session starts again (project memory or a file that persists):
+repository, pull request, id, goal, time of the ask, stop time. Add the send result,
+and later the id of the accepted comment. The text for the bot:
 
 ```text
 Ask <id>. <one clear goal and pass/fail>.
@@ -62,10 +65,19 @@ End your turn. Accept a comment only if all of these are true:
 - its first line is exactly `GROKBOT`, an id that you still wait for, and one of the
   four states.
 
-Accept the first one for each id. Ignore repeats, edits, other ids and answers after
-your stop time. If the stop time passes, or the session starts again, or the user
-says that the bot posted and you saw no event, read the comments of that pull
-request once. Do not send the ask again by yourself.
+Judge the time by when GitHub says the comment was **created**, not when you woke or
+read it. It must be after the ask and not after the stop time. Accept the first one
+for each id and record it. Ignore repeats, edits and other ids. If you cannot see
+the creation time or whether it was edited, do not accept it.
+
+If the stop time passes, or the session starts again, or the user says that the bot
+posted and you saw no event, read the comments of that pull request once. Do not
+send the ask again by yourself. If the record is gone, accept nothing, send nothing
+and tell the user.
+
+Example, with a stop time of 14:00 UTC: a valid comment created at 13:59 and read at
+14:01 counts, once. One created at 14:01 does not. A second comment for an accepted
+id is ignored.
 
 When no ask is open, close the mailbox pull request that you made and stop watching
 it, unless the user wants to keep it.
