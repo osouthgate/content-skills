@@ -1,7 +1,7 @@
 # work-with-grokbot
 
 Hand a plain-language task to your **Grok Bot** assistant (default bot name:
-`claudey`). Two routes:
+`claudey`). Three routes:
 
 1. **Routine webhook + local inbox (default).** Read the bot's Markdown report on
    **this machine** under `~/.claude/grokbot-inbox/<bot>/<id>.md`.
@@ -11,6 +11,10 @@ Hand a plain-language task to your **Grok Bot** assistant (default bot name:
    Grok Bot alike. Protocol:
    [references/courier.md](skills/work-with-grokbot/references/courier.md). Helper:
    `scripts/courier.py` (makes and checks the files).
+3. **Pull request comment (cloud session).** Grok Bot comments on a private pull
+   request and the comment wakes the session. No polling. Tested once with a short
+   comment. Protocol:
+   [references/pull-request.md](skills/work-with-grokbot/references/pull-request.md).
 
 The user also gets the outcome in the Grok Bot app.
 

@@ -5,7 +5,9 @@ description: |
   Default route: a routine webhook, then read results from
   ~/.claude/grokbot-inbox/<bot>/<id>.md on this machine (or inbox.sh wait).
   Second route (opt-in): the shared agent-courier folder in Dropbox (or Drive),
-  which works from a cloud session or between any agents. The user also sees results in the Grok Bot app.
+  which works from a cloud session or between any agents. Third route (cloud
+  session): the bot comments on a private pull request and that wakes the
+  session. The user also sees results in the Grok Bot app.
   Use when asked to send something to Grok Bot, claudey, "my bot", hand off
   browser testing, check a staging deploy in a real browser, or run a task on
   the user's Grok Bot instance.
@@ -16,12 +18,13 @@ argument-hint: "[--bot NAME] <task…>"
 # Work with Grok Bot
 
 Queue work on one of the user's **Grok Bot** assistants, then read the written
-report. There is no HTTP callback. Two routes:
+report. There is no HTTP callback. Three routes:
 
 | Route | When | How the report comes back |
 |-------|------|---------------------------|
 | **Webhook + local inbox** (default) | You can run `send.sh` (the webhook secret is on this machine) | `~/.claude/grokbot-inbox/<bot>/<id>.md` on that machine |
 | **Courier folder** (opt-in) | You are a cloud session or any agent without the webhook secret, or the user asks for it | `results/<id>.md` in the shared `agent-courier` folder |
+| **Pull request comment** | You are a Claude cloud session that can watch a pull request, and Grok Bot has GitHub access to a private repository | A comment on that pull request, which wakes you. No polling. Read [references/pull-request.md](references/pull-request.md) |
 
 **Status of the courier route for Grok Bot (tested 7 Dec 2026, as `grok`):** these
 work in Dropbox: list the inbox, read an ask, read a file by path alone, claim
@@ -37,7 +40,7 @@ the webhook + local inbox. So when you can run `send.sh`, use the webhook. Use t
 
 Read [references/courier.md](references/courier.md) and follow it: Dropbox if you
 have it (atomic claims), else Drive. A cloud session cannot read
-`~/.claude/grokbot-inbox`, so it needs the courier route.
+`~/.claude/grokbot-inbox`, so it needs the courier or the pull request route.
 
 The webhook bot is called `claudey` by default. In the courier it is `grok`.
 `courier.py new-ask --to claudey` is turned into `grok`.
