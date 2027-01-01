@@ -98,7 +98,8 @@ folder. Below, `SKILL` means that folder.
      or authorized retirement. Keep a skip only if it names a dated reason,
      such as an open card, or depends on a missing setting. Report it as unrun.
    - Sleeps: wait for a condition, or use a fake clock. A fixed sleep makes a
-     test flaky.
+     test flaky. To show that something does not occur, wait for a later event that
+     comes after it. Use a fixed wait only if there is no such event, and say why.
    - Over-mocked tests: use the real code with a fake at the outer edge
      (network, clock, disk). Assert what the outside system receives. A call to
      an internal helper is not behaviour.

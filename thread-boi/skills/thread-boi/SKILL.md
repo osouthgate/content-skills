@@ -163,6 +163,8 @@ the computer that it runs on. A scratch folder or a clone does not stop that.
    - **Read the other reviews.** Try each finding yourself. They can see what
      you missed.
    - Compare the diff with the stated scope.
+   - **Explain each odd result of your own trials**, also when it looks harmless.
+     If you cannot explain it, put it in the answer.
    - If the PR adds or changes a rule or a promise with a vague word ("fast",
      "safe", "never hangs"), name the word. Use `exact-term` to suggest one term
      and a check that can fail. Do not change an agreed rule: its owner decides.
@@ -180,8 +182,10 @@ the computer that it runs on. A scratch folder or a clone does not stop that.
    - **No:** there is at least one blocking fault.
    - **Cannot check:** say what stopped you. This is not a yes.
 7. **Check the fix.** After a new push, check the faults and what changed since
-   your last commit. After 3 rounds on one PR with a blocking fault, stop. Give
-   the user the open faults and ask what to do. If the user agreed the gate, tell
+   your last commit. Do not try only the case that you reported. Name the cause,
+   and try two other shapes of it: many small items and not one large item, or a
+   different way in. A fix often stops the example and leaves the cause.
+   After 3 rounds on one PR with a blocking fault, stop. Give the user the open faults and ask what to do. If the user agreed the gate, tell
    the builder to wait for that answer. If not, tell the builder only what is
    open: you have no right to stop the merge.
 

@@ -49,7 +49,7 @@ I tried to get past: <guard>: <result, or "no new guard">.
 Other reviews: <finding>: <true | not true | none>.
 
 Blocking:
-1. <fault>. See it: <command or steps>. Expected <x>, got <y>.
+1. <fault>. Cause: <cause, or not known>. See it: <command or steps>. Expected <x>, got <y>.
 
 Not blocking: <short list, or none>
 Not checked: <what, and why>

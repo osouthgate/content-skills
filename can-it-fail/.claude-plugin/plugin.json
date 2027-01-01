@@ -1,7 +1,7 @@
 {
   "name": "can-it-fail",
   "description": "Before you report a pass, show that the check looked at something and that it can fail. Catches the vacuous pass: a green check that tested nothing.",
-  "version": "0.1.1",
+  "version": "0.1.2",
   "author": {
     "name": "Oliver Southgate",
     "url": "https://github.com/osouthgate"

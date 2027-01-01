@@ -218,6 +218,22 @@ several times in random order with the same test names.
   hours late, in working hours, where it takes runners PRs need.
 - **A workflow that is always red alarms nobody.** Count failures per job over
   two weeks before tuning speed; fix the always-failing jobs first.
+- **A new schedule can miss its first night.** Look for a real run the next day. A
+  schedule in the file is not proof that it runs.
+- **When the monthly minutes are the limit** (a private repository with a small
+  allowance), multiply the minutes of one full run by the runs in a month before you
+  tune anything. If pull-request runs do not fit, the owner can choose one full run
+  each night, only if the default branch changed since the last full run that
+  finished, and a start by hand for one commit. Say what this gives up: a fault can
+  stay on the default branch for a day. So the full suite must run locally before
+  each merge, and a named person or agent must read each night's result.
+- **Make it safe:** a start by hand uses the workflow and the checks of the default
+  branch, and takes the commit as an input. If it uses those of the branch, the branch
+  can change its own checks.
+- **The job limit** must come from a run on that runner, not from a local time. Let
+  the first run end, then set the limit with room above it. A run that is cancelled at
+  the limit has no full result, and its minutes are lost. This limit protects the
+  budget. It is not a wider limit for a test: that one needs its own reason.
 
 ## 11. A default branch that keeps moving
 

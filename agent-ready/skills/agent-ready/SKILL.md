@@ -74,7 +74,9 @@ PRs or commits. Strip platform auto-added PR footers from anything you publish.
   fault or a frequently changed feature. In a fresh session or
   on first navigation, start from plain words without file or test names.
   Time two milestones from that point. Find the owning file by following the
-  entry point, then exercise the behaviour. Cite any misleading map entry.
+  entry point, then exercise the behaviour. Cite any misleading map entry, also
+  two entries for one file, and a comment that calls the fault intended: the next
+  agent believes it and stops.
   Use an existing check or an authorised scratch test outside the checkout.
   Record the command, both times and the observed result, or what blocked each.
   For a fault, count only a failure at the expected assertion as a reproduction.

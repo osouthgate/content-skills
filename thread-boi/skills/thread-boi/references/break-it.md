@@ -26,6 +26,12 @@ names. Make the bad change and try to keep the guard green:
 - Change the guard in the same PR as the thing that it guards.
 - Look for a protection that turns itself off, for example a sandbox that is off
   for root.
+- Start the guard from an old branch. It must not use the old checks of that branch.
+- Give it two changes, and an approval for one of them only. It must refuse the other.
+
+Then look for what it stops by mistake. For a limit, give it usual input beside the
+bad one, and input just below the limit. A protection must not stop the user's own
+save, and one bad item must not remove the good items near it.
 
 ## Try what the tests do not try
 
@@ -46,6 +52,13 @@ adds.
   hidden tab or a refresh. Then do the usual work in a different place: it must not
   wait. Close, delete or undo what the held work belongs to, and let the work end. No
   old data can come back.
+- **Answers in the wrong order.** Go from A to B and back to A while the first
+  request for A still waits. The old answer must not replace the new one.
+- **A cache or a skip ("nothing changed").** List each input that the result depends
+  on. Change one at a time, and see the result change.
+- **A failure that the user must see.** Cause each new error. The user must see it in
+  the product, not only in a log, and it must name the true cause. "The file is gone"
+  is wrong when the read was too slow.
 - **Another new feature.** For each feature that merged a short time ago or is still
   open, ask what the two share: a setting, a queue, a file, a place on the screen. Use
   both at the same time. Each one can pass alone and hide or stop the other. The PR
